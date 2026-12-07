@@ -6,11 +6,12 @@ Fixed-size experiments run at the largest node count (the paper used 16 servers;
     contention   YCSB theta sweep                                      (paper Fig 2)
     updaterate   YCSB % update transactions                            (paper Fig 3)
     multipart    YCSB partitions accessed per txn, 16 ops per txn      (paper Fig 4)
-Result layout under <data>/results:
+Result layout under the results folder (CS-654-Project/results/prod, ProdConfig.RESULTS_DIR):
     <scaling exp>/<workload>/n<N>/summary.csv   (+ rep<k>/<ALG>_d0/<nodeid>.out logs)
     n<N>/<contention|updaterate|multipart>/<z|u|p><value>/summary.csv
 """
 import re
+from dataclasses import replace
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
@@ -18,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable, Dict, List, Optional, Tuple
 
+from tools.src.Config import ConfigTools
 from tools.src.Experiments import EXPERIMENTS, Experiment, ExperimentKind, Sweeper
 from tools.src.Results import Points, ResultsTools
 from tools.src.Shell import ShellTools
@@ -70,8 +72,6 @@ def scalingWorkloads(exp: ProdExp, n: int, whPerServer: int) -> Dict[str, List[s
     raise ValueError(exp)
 
 
-# Paper Fig 4 (upstream ycsb_partitions): theta=0.6, 50% update txns, 16 requests per txn, exactly p partitions
-# per txn (STRICT_PPT). Upstream sweeps 1..16 partitions on 16 servers; here 1..n.
 MULTIPART_VALUES = ["1", "2", "4", "6", "8"]
 
 
@@ -103,8 +103,7 @@ def fixedNodesExp(exp: ProdExp, n: int) -> Experiment:
                       delayFor=base.delayFor, argsFor=base.argsFor)
 
 
-# packViews: group views into phases that run at the same time on disjoint instances (first-fit decreasing).
-# With 8+8 instances and n in {1,2,4,8}: phase 1 = [n8@0], phase 2 = [n4@0, n2@4, n1@6].
+# packViews: group views into phases that run at the same time on disjoint instances
 def packViews(nodeCounts: List[int], size: int, pack: bool) -> List[List[Tuple[int, int]]]:
     phases: List[List[Tuple[int, int]]] = []
     used: List[int] = []
@@ -137,16 +136,17 @@ def valueCount(exp: ProdExp, size: int) -> int:
     return len(fixedNodesExp(exp, size).values)
 
 
-def estimateHours(exps: List[ProdExp], nodeCounts: List[int], size: int, algs: int, reps: int, pack: bool,
+def estimateHours(exps: List[ProdExp], nodeCounts: List[int], size: int, algs: List[str], reps: int, pack: bool,
                   trialSFor: Callable[[ProdExp], float], setupH: float = 0.5) -> Tuple[float, List[str]]:
     lines, total = [], 0.0
     for e in exps:
+        nAlgs = len(ConfigTools.split(algs, workloadOf(e))[0])   # e.g. BAMBOO does not run TPC-C / PPS
         if e in SCALING:
             phases = packViews(nodeCounts, size, pack)
-            trials = len(phases) * valueCount(e, size) * algs * reps   # phases run their views concurrently
+            trials = len(phases) * valueCount(e, size) * nAlgs * reps   # phases run their views concurrently
             what = " | ".join("+".join(f"n{n}" for n, _ in ph) for ph in phases)
         else:
-            trials = valueCount(e, size) * algs * reps
+            trials = valueCount(e, size) * nAlgs * reps
             what = f"n{size}"
         h = trials * trialSFor(e) / 3600
         total += h
@@ -155,10 +155,17 @@ def estimateHours(exps: List[ProdExp], nodeCounts: List[int], size: int, algs: i
     return total + setupH, lines
 
 
-# runProdSweep: runs an experiment; each view gets its own Sweeper, and the views of one phase run in threads.
+# runProdSweep: runs some experiment
 def runProdSweep(exp: ProdExp, viewFor: Callable[[int, int, str], "AwsCluster"], resultsRoot: Path,
                  nodeCounts: List[int], size: int, reps: int, values: Optional[List[str]], algs: List[str],
-                 pack: bool, timeoutS: int, whPerServer: int) -> int:
+                 pack: bool, timeoutS: int, whPerServer: int, extra: Optional[List[str]] = None) -> int:
+    """extra: Deneva args appended to every trial's own (later args win in Deneva's parser); the caller picks a
+    separate resultsRoot for them."""
+    algs, skipped = ConfigTools.split(algs, workloadOf(exp))
+    if skipped:
+        ShellTools.log(f"{exp.value}: skipping {' '.join(skipped)} (YCSB only; {workloadOf(exp)} is not supported)")
+    if not algs:
+        return 0
     phases = packViews(nodeCounts, size, pack) if exp in SCALING else [[(max(nodeCounts), 0)]]
     lock = threading.Lock()
     total = [0]
@@ -166,6 +173,8 @@ def runProdSweep(exp: ProdExp, viewFor: Callable[[int, int, str], "AwsCluster"],
     def runView(nOff: Tuple[int, int]):
         n, off = nOff
         e = scalingExp(exp, n, whPerServer) if exp in SCALING else fixedNodesExp(exp, n)
+        if extra:
+            e = replace(e, argsFor=lambda v, base=e.argsFor: list(base(v)) + list(extra))
         vals = values
         if values:   # --values may name other experiments' values (e.g. with --exp all): keep the ones that apply
             if exp in SCALING or exp == ProdExp.MultiPart:
@@ -212,12 +221,16 @@ def calvinRunawayProd(root: Path) -> List[Tuple[str, List[int], int, bool]]:
 
 
 # _plotPanels: one panel per (title, points) with the local plots' style (mean without min/max, min-max band)
-def _plotPanels(panels: List[Tuple[str, Points]], xlabel: str, out: Path, suptitle: str, log2x: bool) -> Path:
+def _plotPanels(panels: List[Tuple[str, Points]], xlabel: str, out: Path, suptitle: str,
+                log2x: bool) -> Optional[Path]:
+    """Returns None (and writes nothing) when no panel has data yet."""
     from tools.src.Plotting import PlottingTools
+    nonEmpty = [pts for _, pts in panels if pts]   # runs per point are counted per panel, not pooled
+    if not nonEmpty:
+        return None
     plt = PlottingTools.plt()
     fig, axes = plt.subplots(1, len(panels), figsize=(5.4 * len(panels), 4.6), squeeze=False)
     axes = axes[0]
-    nonEmpty = [pts for _, pts in panels if pts]   # runs per point are counted per panel, not pooled
     for ax, (title, pts) in zip(axes, panels):
         for alg in ResultsTools.ALG_ORDER:
             xs, ys, lo, hi = PlottingTools.series(pts, alg)
@@ -241,22 +254,22 @@ def _plotPanels(panels: List[Tuple[str, Points]], xlabel: str, out: Path, suptit
         if ax.get_legend_handles_labels()[0]:
             ax.legend(ncol=2, fontsize=8)
             break
-    mostReps = max(nonEmpty, key=lambda p: max(len(v) for v in p.values())) if nonEmpty else None
-    stat = PlottingTools.statLine(mostReps) if nonEmpty else "no data yet"
+    stat = PlottingTools.statLine(max(nonEmpty, key=lambda p: max(len(v) for v in p.values())))
     fig.suptitle(f"{suptitle}\n{stat}", fontsize=10)
     fig.tight_layout()
+    out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=140)
     return out
 
 
-def plotScaling(root: Path, exp: ProdExp, out: Path, setup: str, whPerServer: int) -> Path:
+def plotScaling(root: Path, exp: ProdExp, out: Path, setup: str, whPerServer: int) -> Optional[Path]:
     panels = [(TITLES[w], loadScaling(root, exp, w)) for w in scalingWorkloads(exp, 1, whPerServer)]
     return _plotPanels(panels, "Server nodes (clients = servers)", out,
                        f"{setup}. {exp.value} (paper {FIGURE[exp]} style), 10k txns in flight per server",
                        log2x=True)
 
 
-def plotMultiPart(nDir: Path, out: Path, setup: str) -> Path:
+def plotMultiPart(nDir: Path, out: Path, setup: str) -> Optional[Path]:
     pts = ResultsTools.loadSweep(nDir / "multipart", "p")
     return _plotPanels([(f"{nDir.name[1:]} servers", pts)], "Partitions accessed per transaction", out,
                        f"{setup}. Multi-partition (paper Fig 4 style): 16 requests/txn, theta=0.6, 50% update txns",

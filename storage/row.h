@@ -52,6 +52,10 @@ class Row_mvcc;
 class Row_ts;
 class Row_occ;
 class Row_maat;
+class Row_sundial;
+class Row_aria;
+class Row_bamboo;
+class Row_ww;
 class Row_specex;
 
 class row_t
@@ -116,6 +120,14 @@ public:
   	Row_occ * manager;
   #elif CC_ALG == MAAT 
   	Row_maat * manager;
+  #elif CC_ALG == SUNDIAL
+  	Row_sundial * manager;
+  #elif CC_ALG == ARIA
+  	Row_aria * manager;
+  #elif CC_ALG == BAMBOO
+  	Row_bamboo * manager;
+  #elif CC_ALG == WOUND_WAIT
+  	Row_ww * manager;
   #elif CC_ALG == HSTORE_SPEC
   	Row_specex * manager;
   #elif CC_ALG == AVOID

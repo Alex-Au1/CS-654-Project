@@ -35,6 +35,11 @@
 #include "pps_query.h"
 #include "array.h"
 #include "maat.h"
+#include "sundial.h"
+#if CC_ALG == ARIA
+#include "aria.h"
+#include "row_aria.h"
+#endif
 
 
 void TxnStats::init() {
@@ -296,7 +301,7 @@ void Transaction::release_accesses(uint64_t thd_id) {
 void Transaction::release_inserts(uint64_t thd_id) {
   for(uint64_t i = 0; i < insert_rows.size(); i++) {
     row_t * row = insert_rows[i];
-#if CC_ALG != MAAT && CC_ALG != OCC
+#if CC_ALG != MAAT && CC_ALG != OCC && CC_ALG != SUNDIAL
     DEBUG_M("TxnManager::cleanup row->manager free\n");
     mem_allocator.free(row->manager, 0);
 #endif
@@ -350,6 +355,14 @@ void TxnManager::init(uint64_t thd_id, Workload * h_wl) {
   
   txn_ready = true;
   twopl_wait_start = 0;
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_valid = false;   // begin() at the first (re)start / RQRY of an attempt
+  bb_park = 0;
+  bb_wait_entry = NULL;
+  bb_cur_entry = NULL;
+  bb_attempt = 0;
+  bb_state = BB_MK(0, BB_ABORTED);
+#endif
 
   txn_stats.init();
 }
@@ -371,6 +384,9 @@ void TxnManager::reset() {
   greatest_write_timestamp = 0;
   greatest_read_timestamp = 0;
   commit_timestamp = 0;
+#if CC_ALG == ARIA
+  aria_flags = 0;
+#endif
 #if CC_ALG == MAAT
   uncommitted_writes->clear();
   uncommitted_writes_y->clear();
@@ -426,6 +442,15 @@ void TxnManager::reset_query() {
 
 RC TxnManager::commit() {
   DEBUG("Commit %ld\n",get_txn_id());
+#if CC_ALG == SUNDIAL
+  sundial_man.on_commit(this);
+#endif
+#if CC_ALG == ARIA && ARIA_VERIFY
+  aria_man.log_commit(this);
+#endif
+#if (CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT) && BB_VERIFY
+  bb_man.log_commit(this);
+#endif
   release_locks(RCOK);
 #if CC_ALG == MAAT
   time_table.release(get_thd_id(),get_txn_id());
@@ -457,6 +482,14 @@ RC TxnManager::abort() {
   }
 
   aborted = true;
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  // this part is aborted from now on (others stop waiting on / slotting in before it); a queued wake is stale
+  bb_man.unpark(this);
+  {
+    uint64_t s;
+    do { s = bb_state; } while (!ATOM_CAS(bb_state, s, (s & ~3UL) | BB_ABORTED));
+  }
+#endif
   release_locks(Abort);
 #if CC_ALG == MAAT
   //assert(time_table.get_state(get_txn_id()) == MAAT_ABORTED);
@@ -497,9 +530,34 @@ RC TxnManager::start_abort() {
 
 RC TxnManager::start_commit() {
   RC rc = RCOK;
+#if CC_ALG == ARIA
+  // Aria: the execution phase of this txn is over (every remote part answered). It stays open until the
+  // batch's commit phase (Aria::run sends RTXN_CONT -> WorkerThread::process_aria_commit).
+  aria_man.exec_done(this);
+  return WAIT;
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  // Every multi-partition txn prepares, read-only ones too: a part may have read dirty data and can still be
+  // cascade-aborted until its commit barrier clears (C5). Participants vote once their barrier is 0.
+  if(is_multi_part()) {
+    bb_phase = BBP_VOTES;
+    send_prepare_messages();
+    bb_man.park(this, BBW_VOTES);   // an RWOUND must be able to wake the coordinator while it waits for votes
+    if(bb_man.is_aborted(this))
+      return bb_abort_votes();
+    return WAIT_REM;
+  }
+  rc = bb_commit_local();
+  if(rc == RCOK)
+    return commit();
+  if(rc == Abort)
+    return start_abort();
+  bb_phase = BBP_COMMIT_WAIT;
+  return WAIT;
+#endif
   DEBUG("%ld start_commit RO?%d\n",get_txn_id(),query->readonly());
   if(is_multi_part()) {
-    if(!query->readonly() || CC_ALG == OCC || CC_ALG == MAAT) {
+    if(!query->readonly() || CC_ALG == OCC || CC_ALG == MAAT || CC_ALG == SUNDIAL) {
       // send prepare messages
       send_prepare_messages();
       rc = WAIT_REM;
@@ -698,8 +756,14 @@ void TxnManager::release_last_row_lock() {
 }
 
 void TxnManager::cleanup_row(RC rc, uint64_t rid) {
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    bb_man.release(this, txn->accesses[rid]->bb_entry, rc);
+    txn->accesses[rid]->bb_entry = NULL;
+    txn->accesses[rid]->data = NULL;
+    return;
+#endif
     access_t type = txn->accesses[rid]->type;
-    if (type == WR && rc == Abort && CC_ALG != MAAT) {
+    if (type == WR && rc == Abort && CC_ALG != MAAT && CC_ALG != SUNDIAL && CC_ALG != ARIA) {
         type = XP;
     }
 
@@ -759,6 +823,9 @@ void TxnManager::cleanup(RC rc) {
 	for (int rid = row_cnt - 1; rid >= 0; rid --) {
 	    cleanup_row(rc,rid);
 	}
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+	bb_man.release_wait_entry(this);   // a lock request still queued (aborted while parked)
+#endif
 #if CC_ALG == CALVIN
 	// cleanup locked rows
     for (uint64_t i = 0; i < calvin_locked_rows.size(); i++) {
@@ -817,6 +884,16 @@ RC TxnManager::get_row(row_t * row, access_t type, row_t *& row_rtn) {
     }
 	access->type = type;
 	access->orig_row = row;
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+	access->bb_entry = bb_cur_entry;
+	bb_cur_entry = NULL;
+#endif
+#if CC_ALG == SUNDIAL
+	sundial_man.on_access(this, access);
+#endif
+#if CC_ALG == ARIA
+	access->aria_ver = row->manager->version();
+#endif
 #if ROLL_BACK && (CC_ALG == DL_DETECT || CC_ALG == NO_WAIT || CC_ALG == WAIT_DIE || CC_ALG == HSTORE || CC_ALG == HSTORE_SPEC)
 	if (type == WR) {
     //printf("alloc 10 %ld\n",get_txn_id());
@@ -871,6 +948,13 @@ RC TxnManager::get_row_post_wait(row_t *& row_rtn) {
 
 	access->type = type;
 	access->orig_row = row;
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+	access->bb_entry = bb_cur_entry;
+	bb_cur_entry = NULL;
+#endif
+#if CC_ALG == SUNDIAL
+	sundial_man.on_access(this, access);
+#endif
 #if ROLL_BACK && (CC_ALG == DL_DETECT || CC_ALG == NO_WAIT || CC_ALG == WAIT_DIE)
 	if (type == WR) {
 	  uint64_t part_id = row->get_part_id();
@@ -936,6 +1020,19 @@ RC TxnManager::validate() {
 #if MODE != NORMAL_MODE
   return RCOK;
 #endif
+#if CC_ALG == ARIA
+  // Commit phase on this node (home node or participant on RPREPARE): conflict flags of the accesses held here.
+  aria_flags = aria_man.check(this);
+  return RCOK;
+#endif
+#if CC_ALG == SUNDIAL
+  {
+    uint64_t sd_start = get_sys_clock();
+    RC sd_rc = sundial_man.validate(this);
+    INC_STATS(get_thd_id(),txn_validate_time,get_sys_clock() - sd_start);
+    return sd_rc;
+  }
+#endif
   if (CC_ALG != OCC && CC_ALG != MAAT) {
       return RCOK;
   }
@@ -997,3 +1094,52 @@ void TxnManager::release_locks(RC rc) {
 	uint64_t timespan = (get_sys_clock() - starttime);
 	INC_STATS(get_thd_id(), txn_cleanup_time,  timespan);
 }
+
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+// Wait (parked, not spinning) until this part's commit barrier is 0, then RUNNING -> COMMITTED.
+RC TxnManager::bb_commit_local() {
+  RC r = bb_man.try_finish(this, BB_COMMITTED);
+  if (r == WAIT) {
+    bb_man.count(this, BB_S_BARRIER_WAITS);
+    bb_man.park(this, BBW_COMMIT);
+    r = bb_man.try_finish(this, BB_COMMITTED);   // re-check: the last decrement may have raced with parking
+    if (r == WAIT)
+      return WAIT;
+    bb_man.unpark(this);
+  }
+  return r;
+}
+
+// Participant on RPREPARE (C5): vote yes once the commit barrier is 0 (RUNNING -> PREPARED: from then on this part
+// cannot be wounded, C4), no if it was aborted; WAIT (parked) while the barrier is > 0.
+RC TxnManager::bb_prepare() {
+  RC r = bb_man.try_finish(this, BB_PREPARED);
+  if (r == WAIT) {
+    bb_man.count(this, BB_S_BARRIER_WAITS);
+    bb_man.park(this, BBW_PREPARE);
+    r = bb_man.try_finish(this, BB_PREPARED);
+    if (r == WAIT)
+      return WAIT;
+    bb_man.unpark(this);
+  }
+  set_rc(r == RCOK ? RCOK : Abort);
+  msg_queue.enqueue(get_thd_id(),Message::create_message(this,RACK_PREP),GET_NODE_ID(get_txn_id()));
+  if (r != RCOK) {
+    abort();
+    return Abort;
+  }
+  return RCOK;
+}
+
+// Coordinator: abort while (or instead of) waiting for votes (a no vote, a wound or an RWOUND; C4). Participants
+// still waiting on their barrier get RFIN(abort) at once; late votes are dropped (bb_phase / bb_attempt).
+RC TxnManager::bb_abort_votes() {
+  bb_man.unpark(this);
+  bb_man.count(this, BB_S_EARLY_ABORT);
+  set_rc(Abort);
+  bb_phase = BBP_FIN;
+  send_finish_messages();
+  abort();
+  return Abort;
+}
+#endif

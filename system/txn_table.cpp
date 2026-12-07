@@ -254,3 +254,80 @@ uint64_t TxnTable::get_min_ts(uint64_t thd_id) {
 
 }
 
+
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+TxnManager * TxnTable::bb_lock_find(uint64_t thd_id, uint64_t txn_id) {
+  uint64_t pool_id = txn_id % pool_size;
+  while(!ATOM_CAS(pool[pool_id]->modify,false,true)) { };
+  txn_node_t t_node = pool[pool_id]->head;
+  while (t_node != NULL) {
+    if(is_matching_txn_node(t_node,txn_id,0))
+      return t_node->txn_man;
+    t_node = t_node->next;
+  }
+  return NULL;
+}
+
+void TxnTable::bb_unlock(uint64_t thd_id, uint64_t txn_id) {
+  uint64_t pool_id = txn_id % pool_size;
+  ATOM_CAS(pool[pool_id]->modify,true,false);
+}
+
+int TxnTable::bb_acquire(uint64_t thd_id, uint64_t txn_id, TxnManager *& txn_man) {
+  txn_man = bb_lock_find(thd_id, txn_id);
+  int r = 0;
+  if (txn_man)
+    r = txn_man->unset_ready() ? 1 : 2;
+  bb_unlock(thd_id, txn_id);
+  return r;
+}
+#if BB_DEBUG_DUMP
+#include <map>
+#include <sys/stat.h>
+#if CC_ALG == BAMBOO
+#include "row_bamboo.h"
+#else
+#include "row_ww.h"
+#endif
+#include <string>
+#include <set>
+// After the run (threads idle): one T line per txn part in flight, then the lock lists (R / E lines) of every row a
+// txn waits on or holds. Written to results/bamboo_dump/node<id>.txt; analyzed by the scratch script.
+void TxnTable::bb_dump() {
+    mkdir("/deneva/results/bamboo_dump", 0777);
+    char path[128];
+    snprintf(path, sizeof(path), "/deneva/results/bamboo_dump/node%u.txt", g_node_id);
+    FILE * f = fopen(path, "w");
+    if (!f) { printf("[bb-dump] cannot open %s\n", path); return; }
+    std::set<void *> rows;
+    std::map<std::string, uint64_t> hist;
+    for (uint64_t i = 0; i < pool_size; i++) {
+        for (txn_node_t n = pool[i]->head; n; n = n->next) {
+            TxnManager * t = n->txn_man;
+            if (!t || !t->bb_valid) continue;
+            uint64_t st = t->bb_state;
+            BBLockEntry * w = (t->bb_park == 1 && t->bb_wait_kind == BBW_LOCK) ? t->bb_wait_entry : NULL;
+            fprintf(f, "T %lu %lu %s %lu %lu %lu %d %d %d %lu %ld\n", t->get_txn_id(), t->get_timestamp(),
+                    IS_LOCAL(t->get_txn_id()) ? "home" : "part", BB_ST(st), BB_CNT(st), BB_ATT(st), t->bb_park,
+                    t->bb_wait_kind, t->bb_phase, t->get_rsp_cnt(), w ? (int64_t) w->row->get_primary_key() : -1L);
+            char key[96];
+            snprintf(key, sizeof(key), "%s st%lu park%d kind%d phase%d", IS_LOCAL(t->get_txn_id()) ? "home" : "part",
+                     BB_ST(st), t->bb_park, t->bb_wait_kind, t->bb_phase);
+            hist[key]++;
+            if (w) rows.insert(w->row);
+            for (uint64_t a = 0; a < t->txn->accesses.size(); a++) {
+                BBLockEntry * e = (BBLockEntry *) t->txn->accesses[a]->bb_entry;
+                if (e) rows.insert(e->row);
+            }
+        }
+    }
+    for (void * r : rows)
+        ((row_t *) r)->manager->dump(f);
+    fclose(f);
+    for (auto & kv : hist)
+        printf("[bb-dump] %8lu  %s\n", kv.second, kv.first.c_str());
+    printf("[bb-dump] wrote %s (%lu rows)\n", path, rows.size());
+    fflush(stdout);
+}
+#endif
+#endif

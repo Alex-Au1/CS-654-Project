@@ -5,9 +5,7 @@ from .Shell import ShellTools
 
 # ClockWatchTools: checks for wall-clock steps on the machine running the cluster
 class ClockWatchTools:
-    # watchClockSteps: detect CLOCK_REALTIME steps (e.g. VM time sync). Samples (REALTIME - MONOTONIC) every 100 ms
-    # and reports changes larger than threshMs. Backward steps break unsigned wall-clock interval arithmetic,
-    # which caused Deneva's CALVIN sequencer runaway on the local WSL2 VM.
+    # watchClockSteps: detect CLOCK_REALTIME steps (e.g. VM time sync).
     @staticmethod
     def watchClockSteps(durationS: float = 1800, threshMs: float = 0.2) -> int:
         def offset() -> int:

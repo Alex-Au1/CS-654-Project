@@ -32,6 +32,13 @@
 #include "message.h"
 #include "abort_queue.h"
 #include "maat.h"
+#include "sundial.h"
+#if CC_ALG == ARIA
+#include "aria.h"
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+#include "bamboo.h"
+#endif
 
 void WorkerThread::setup() {
 
@@ -87,6 +94,11 @@ void WorkerThread::process(Message * msg) {
         rc = process_rtxn(msg);
 #endif
 				break;
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+			case RBB_WAKE:
+        rc = process_bb_wake(msg);
+				break;
+#endif
 			case LOG_FLUSHED:
         rc = process_log_flushed(msg);
 				break;
@@ -163,6 +175,15 @@ void WorkerThread::abort() {
   // TODO: TPCC Rollback here
 
   ++txn_man->abort_cnt;
+#if CC_ALG == ARIA
+  // Aria: no back-off; the txn is re-run at the front of the next batch.
+  {
+    uint64_t ts = txn_man->get_timestamp();
+    txn_man->reset();
+    aria_man.retry(txn_man->get_txn_id(), ts);
+    return;
+  }
+#endif
   txn_man->reset();
 
   uint64_t penalty = abort_queue.enqueue(get_thd_id(), txn_man->get_txn_id(),txn_man->get_abort_cnt());
@@ -205,6 +226,37 @@ RC WorkerThread::run() {
       idle_starttime = 0;
     }
     //uint64_t starttime = get_sys_clock();
+
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    // Bamboo messages must not create a TxnManager for a txn that is gone (stale message).
+    if(msg->rtype == RWOUND) {
+      bb_man.on_rwound(get_thd_id(), msg);
+      msg->release();
+      continue;
+    }
+    if(msg->rtype == RBB_WAKE) {
+      TxnManager * t = NULL;
+      int r = txn_table.bb_acquire(get_thd_id(), msg->get_txn_id(), t);
+      if(r == 2) {
+        work_queue.enqueue(get_thd_id(),msg,true);
+        continue;
+      }
+      if(r == 0) {
+        bb_man.count_thd(get_thd_id(), BB_S_WAKE_STALE);
+        msg->release();
+        continue;
+      }
+      txn_man = t;
+      txn_man->register_thread(this);
+      process(msg);
+      if(txn_man) {
+        bool ready = txn_man->set_ready();
+        assert(ready);
+      }
+      msg->release();
+      continue;
+    }
+#endif
 
     if(msg->rtype != CL_QRY || CC_ALG == CALVIN) {
       txn_man = get_transaction_manager(msg);
@@ -282,6 +334,14 @@ RC WorkerThread::process_rfin(Message * msg) {
 #if CC_ALG == MAAT
   txn_man->set_commit_timestamp(((FinishMessage*)msg)->commit_timestamp);
 #endif
+#if CC_ALG == SUNDIAL
+  if(((FinishMessage*)msg)->rc != Abort)
+    sundial_man.set_commit_ts(txn_man,((FinishMessage*)msg)->commit_timestamp);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_man.unpark(txn_man);      // e.g. an abort while this part waits for its barrier before voting
+  txn_man->bb_fin_done = true;
+#endif
 
   if(((FinishMessage*)msg)->rc == Abort) {
     txn_man->abort();
@@ -292,7 +352,7 @@ RC WorkerThread::process_rfin(Message * msg) {
   } 
   txn_man->commit();
   //if(!txn_man->query->readonly() || CC_ALG == OCC)
-  if(!((FinishMessage*)msg)->readonly || CC_ALG == MAAT || CC_ALG == OCC)
+  if(!((FinishMessage*)msg)->readonly || CC_ALG == MAAT || CC_ALG == OCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT)
     msg_queue.enqueue(get_thd_id(),Message::create_message(txn_man,RACK_FIN),GET_NODE_ID(msg->get_txn_id()));
   release_txn_man();
 
@@ -304,8 +364,30 @@ RC WorkerThread::process_rack_prep(Message * msg) {
 
   RC rc = RCOK;
 
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  // Votes of an old attempt, or arriving after an early abort (C4), are dropped before they are counted.
+  if(((AckMessage*)msg)->bb_attempt != txn_man->bb_attempt || txn_man->bb_phase != BBP_VOTES)
+    return RCOK;
+  {
+    int left = txn_man->received_response(((AckMessage*)msg)->rc);
+    assert(left >= 0);
+    if(((AckMessage*)msg)->rc == Abort || bb_man.is_aborted(txn_man))
+      return txn_man->bb_abort_votes();
+    if(left > 0)
+      return WAIT;
+    bb_man.unpark(txn_man);
+    txn_man->bb_phase = BBP_COMMIT_WAIT;
+    return bb_finish_multi();
+  }
+#endif
   int responses_left = txn_man->received_response(((AckMessage*)msg)->rc);
   assert(responses_left >=0);
+#if CC_ALG == ARIA
+  txn_man->aria_flags |= ((AckMessage*)msg)->aria_flags;
+  if(responses_left > 0)
+    return WAIT;
+  return aria_decide();
+#endif
 #if CC_ALG == MAAT
   // Integrate bounds
   uint64_t lower = ((AckMessage*)msg)->lower;
@@ -362,6 +444,9 @@ RC WorkerThread::process_rack_rfin(Message * msg) {
     //txn_man->abort();
     abort();
   }
+#if CC_ALG == ARIA
+  aria_man.finished();
+#endif
   return rc;
 }
 
@@ -375,6 +460,10 @@ RC WorkerThread::process_rqry_rsp(Message * msg) {
     txn_man->start_abort();
     return Abort;
   }
+#if CC_ALG == SUNDIAL
+  if(((QueryResponseMessage*)msg)->sd_min_cts > txn_man->commit_timestamp)
+    txn_man->commit_timestamp = ((QueryResponseMessage*)msg)->sd_min_cts;
+#endif
 
   RC rc = txn_man->run_txn();
   check_if_done(rc);
@@ -395,6 +484,10 @@ RC WorkerThread::process_rqry(Message * msg) {
 #endif
 #if CC_ALG == MAAT
           time_table.init(get_thd_id(),txn_man->get_txn_id());
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  if(!txn_man->bb_valid || txn_man->bb_attempt != txn_man->bb_rqry_attempt)
+    bb_man.begin(txn_man, txn_man->bb_rqry_attempt);
 #endif
 
   rc = txn_man->run_txn();
@@ -425,6 +518,10 @@ RC WorkerThread::process_rqry_cont(Message * msg) {
 RC WorkerThread::process_rtxn_cont(Message * msg) {
   DEBUG("RTXN_CONT %ld\n",msg->get_txn_id());
   assert(IS_LOCAL(msg->get_txn_id()));
+#if CC_ALG == ARIA
+  // Aria never waits during execution: RTXN_CONT is the batch loop starting this txn's commit phase.
+  return process_aria_commit(msg);
+#endif
 
   txn_man->txn_stats.local_wait_time += get_sys_clock() - txn_man->txn_stats.wait_starttime;
 
@@ -438,6 +535,14 @@ RC WorkerThread::process_rprepare(Message * msg) {
   DEBUG("RPREP %ld\n",msg->get_txn_id());
     RC rc = RCOK;
 
+#if CC_ALG == SUNDIAL
+    sundial_man.set_commit_ts(txn_man,((PrepareMessage*)msg)->sd_commit_ts);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    if(((PrepareMessage*)msg)->bb_attempt != txn_man->bb_attempt || txn_man->bb_fin_done)
+      return RCOK;
+    return txn_man->bb_prepare();
+#endif
     // Validate transaction
     rc  = txn_man->validate();
     txn_man->set_rc(rc);
@@ -475,7 +580,7 @@ RC WorkerThread::process_rtxn(Message * msg) {
           bool ready = txn_man->unset_ready();
           INC_STATS(get_thd_id(),worker_activate_txn_time,get_sys_clock() - ready_starttime);
           assert(ready);
-					if (CC_ALG == WAIT_DIE) {
+					if (CC_ALG == WAIT_DIE || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT) {
             txn_man->set_timestamp(get_next_ts());
           }
           txn_man->txn_stats.starttime = get_sys_clock();
@@ -489,6 +594,10 @@ RC WorkerThread::process_rtxn(Message * msg) {
           DEBUG("RESTART %ld %f %lu\n",txn_man->get_txn_id(),simulation->seconds_from_start(get_sys_clock()),txn_man->txn_stats.starttime);
         }
 
+#if CC_ALG == ARIA
+          // Aria: the batch loop put this txn's TID for the current batch in batch_id.
+          txn_man->set_timestamp(aria_man.stamp(msg->batch_id,txn_man->query->readonly()));
+#endif
           // Get new timestamps
           if(is_cc_new_timestamp()) {
             txn_man->set_timestamp(get_next_ts());
@@ -499,6 +608,13 @@ RC WorkerThread::process_rtxn(Message * msg) {
 
 #if CC_ALG == OCC
           txn_man->set_start_timestamp(get_next_ts());
+#endif
+#if CC_ALG == SUNDIAL
+          txn_man->commit_timestamp = sundial_man.start_cts(get_thd_id());
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+          // static timestamp (C2); a new attempt number on every restart (C3)
+          bb_man.begin(txn_man, msg->get_rtype() == CL_QRY ? 0 : txn_man->bb_attempt + 1);
 #endif
 #if CC_ALG == MAAT
           time_table.init(get_thd_id(),txn_man->get_txn_id());
@@ -587,8 +703,45 @@ RC WorkerThread::process_calvin_rtxn(Message * msg) {
 }
 
 
+#if CC_ALG == ARIA
+// Commit phase of one batch txn on its home node: check the local accesses, then ask every participant for its
+// flags (RPREPARE -> RACK_PREP) unless the txn is read-only.
+RC WorkerThread::process_aria_commit(Message * msg) {
+  txn_man->txn_stats.wait_starttime = get_sys_clock();
+  txn_man->aria_flags = 0;
+  txn_man->validate();   // aria_flags = this node's flags
+  if(txn_man->is_multi_part() && !aria_ro(txn_man->get_timestamp())) {
+    txn_man->send_prepare_messages();
+    return WAIT_REM;
+  }
+  return aria_decide();
+}
+
+// All flags are in: apply Aria's commit rule, tell the participants (RFIN; they install or drop their writes and
+// answer RACK_FIN), and install or drop the local writes. Single-partition txns finish here.
+RC WorkerThread::aria_decide() {
+  bool ok = aria_man.decide(txn_man);
+  txn_man->set_rc(ok ? RCOK : Abort);
+  bool multi = txn_man->is_multi_part();
+  if(multi)
+    txn_man->send_finish_messages();
+  if(ok)
+    txn_man->commit();
+  else
+    txn_man->abort();
+  if(multi)
+    return WAIT_REM;   // process_rack_rfin finishes it
+  if(ok)
+    commit();
+  else
+    abort();
+  aria_man.finished();
+  return ok ? Commit : Abort;
+}
+#endif
+
 bool WorkerThread::is_cc_new_timestamp() {
-  return (CC_ALG == MVCC || CC_ALG == TIMESTAMP);
+  return (CC_ALG == MVCC || CC_ALG == TIMESTAMP || CC_ALG == SUNDIAL);
 }
 
 ts_t WorkerThread::get_next_ts() {
@@ -607,3 +760,79 @@ ts_t WorkerThread::get_next_ts() {
 }
 
 
+
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+// Coordinator of a multi-partition txn after all yes votes: wait for its own commit barrier, then decide.
+RC WorkerThread::bb_finish_multi() {
+  RC rc = txn_man->bb_commit_local();
+  if(rc == WAIT)
+    return WAIT;
+  txn_man->bb_phase = BBP_FIN;
+  txn_man->set_rc(rc == RCOK ? RCOK : Abort);
+  txn_man->send_finish_messages();
+  if(rc == RCOK) {
+    txn_man->commit();
+    return RCOK;
+  }
+  txn_man->abort();
+  return Abort;
+}
+
+// A parked txn part was made runnable (lock granted / wounded / barrier cleared). Exclusive access.
+RC WorkerThread::process_bb_wake(Message * msg) {
+  if(((BambooMessage*)msg)->attempt != txn_man->bb_attempt || !txn_man->bb_valid || !bb_man.take_wake(txn_man)) {
+    bb_man.count_thd(get_thd_id(), BB_S_WAKE_STALE);
+    return RCOK;
+  }
+  bool local = IS_LOCAL(txn_man->get_txn_id());
+  RC rc = RCOK;
+  switch(txn_man->bb_wait_kind) {
+    case BBW_LOCK:
+      if(!bb_man.is_aborted(txn_man) && !bb_man.wait_granted(txn_man)) {
+        // spurious: re-park and re-check (a grant / wound may have raced with re-parking)
+        bb_man.park(txn_man, BBW_LOCK);
+        if((bb_man.is_aborted(txn_man) || bb_man.wait_granted(txn_man)))
+          bb_man.wake(txn_man, get_thd_id());
+        return WAIT;
+      }
+      if(local) {
+        txn_man->txn_stats.local_wait_time += get_sys_clock() - txn_man->txn_stats.wait_starttime;
+        rc = txn_man->run_txn_post_wait();
+        rc = txn_man->run_txn();
+        check_if_done(rc);
+      } else {
+        txn_man->run_txn_post_wait();
+        rc = txn_man->run_txn();
+        if(rc != WAIT)
+          msg_queue.enqueue(get_thd_id(),Message::create_message(txn_man,RQRY_RSP),txn_man->return_id);
+      }
+      return rc;
+    case BBW_PREPARE:
+      if(txn_man->bb_fin_done)
+        return RCOK;
+      return txn_man->bb_prepare();
+    case BBW_COMMIT:
+      if(txn_man->is_multi_part())
+        return bb_finish_multi();
+      rc = txn_man->bb_commit_local();
+      if(rc == RCOK) {
+        rc = txn_man->commit();
+        check_if_done(rc);
+      } else if(rc == Abort) {
+        rc = txn_man->start_abort();
+        check_if_done(rc);
+      }
+      return rc;
+    case BBW_VOTES:
+      if(bb_man.is_aborted(txn_man))
+        return txn_man->bb_abort_votes();
+      bb_man.park(txn_man, BBW_VOTES);
+      if(bb_man.is_aborted(txn_man))
+        bb_man.wake(txn_man, get_thd_id());
+      return WAIT_REM;
+    default:
+      bb_man.count_thd(get_thd_id(), BB_S_WAKE_STALE);
+      return RCOK;
+  }
+}
+#endif

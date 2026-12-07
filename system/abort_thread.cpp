@@ -19,6 +19,9 @@
 #include "thread.h"
 #include "abort_thread.h"
 #include "abort_queue.h"
+#if CC_ALG == ARIA
+#include "aria.h"
+#endif
 
 void AbortThread::setup() {
 }
@@ -26,6 +29,11 @@ void AbortThread::setup() {
 RC AbortThread::run() {
   tsetup();
   printf("Running AbortThread %ld\n",_thd_id);
+#if CC_ALG == ARIA
+  // Aria: aborted txns are re-run in the next batch, so the abort queue is unused; this thread runs the batch loop.
+  aria_man.run(get_thd_id());
+  return FINISH;
+#endif
 	while (!simulation->is_done()) {
     heartbeat();
     abort_queue.process(get_thd_id());

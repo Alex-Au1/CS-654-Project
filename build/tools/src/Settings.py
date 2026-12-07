@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 # src/ -> tools/ -> build/ -> CS-654-Project/ (the Deneva repo)
 _SRC_DIR = Path(__file__).resolve().parent
@@ -13,6 +14,7 @@ class Paths:
     repo: Path = REPO_ROOT                                # Deneva source (never modified in place)
     work: Path = Path.home() / "deneva-build"             # deps, private source copies, built binaries (fast ext4)
     data: Path = REPO_ROOT.parent / "deneva-docker"       # image/, bin/ (cluster copy) and results/
+    resultsDir: Optional[Path] = None                     # results somewhere else than <data>/results (AWS)
 
     @property
     def deps(self) -> Path:
@@ -32,7 +34,7 @@ class Paths:
 
     @property
     def results(self) -> Path:
-        return self.data / "results"
+        return self.resultsDir or self.data / "results"
 
     @property
     def imageDir(self) -> Path:

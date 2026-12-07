@@ -259,6 +259,8 @@ enum RemReqType {INIT_DONE=0,
     LOG_MSG_RSP,
     LOG_FLUSHED,
     CALVIN_ACK,
+    RWOUND,      // BAMBOO / WOUND_WAIT: to the home node: abort this txn attempt (if undecided)
+    RBB_WAKE,    // BAMBOO / WOUND_WAIT: local only: a parked txn can continue
     NO_MSG};
 
 // Calvin

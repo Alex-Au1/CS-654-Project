@@ -33,6 +33,13 @@
 #include "ycsb_query.h"
 #include "sequencer.h"
 #include "logger.h"
+#include "sundial.h"
+#if CC_ALG == ARIA
+#include "aria.h"
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+#include "bamboo.h"
+#endif
 #include "sim_manager.h"
 #include "abort_queue.h"
 #include "work_queue.h"
@@ -177,6 +184,15 @@ int main(int argc, char* argv[])
 	maat_man.init();
   printf("Done\n");
 #endif
+#if CC_ALG == SUNDIAL
+  sundial_man.init();
+#endif
+#if CC_ALG == ARIA
+  aria_man.init();
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_man.init();
+#endif
 #if LOGGING
   printf("Initializing logger... ");
   fflush(stdout);
@@ -319,6 +335,27 @@ int main(int argc, char* argv[])
   printf("PASS! SimTime = %f\n", (float)(endtime - starttime) / BILLION);
   if (STATS_ENABLE)
     stats.print(false);
+#if CC_ALG == SUNDIAL
+  sundial_man.print();
+#if SUNDIAL_VERIFY
+  sundial_man.dump_verify_log();
+#endif
+#endif
+#if CC_ALG == ARIA
+  aria_man.print();
+#if ARIA_VERIFY
+  aria_man.dump_verify_log();
+#endif
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_man.print();
+#if BB_DEBUG_DUMP
+  txn_table.bb_dump();
+#endif
+#if BB_VERIFY
+  bb_man.dump_verify_log();
+#endif
+#endif
   //malloc_stats_print(NULL, NULL, NULL);
   printf("\n");
   fflush(stdout);

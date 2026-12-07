@@ -24,7 +24,17 @@
 #include "row_mvcc.h"
 #include "row_occ.h"
 #include "row_maat.h"
+#include "row_sundial.h"
+#if CC_ALG == ARIA
+#include "row_aria.h"
+#include "aria.h"
+#endif
 #include "mem_alloc.h"
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+#include "bamboo.h"
+#include "row_bamboo.h"
+#include "row_ww.h"
+#endif
 #include "manager.h"
 
 #define SIM_FULL_ROW true
@@ -66,6 +76,14 @@ void row_t::init_manager(row_t * row) {
     manager = (Row_occ *) mem_allocator.align_alloc(sizeof(Row_occ));
 #elif CC_ALG == MAAT 
     manager = (Row_maat *) mem_allocator.align_alloc(sizeof(Row_maat));
+#elif CC_ALG == SUNDIAL
+    manager = (Row_sundial *) mem_allocator.align_alloc(sizeof(Row_sundial));
+#elif CC_ALG == ARIA
+    manager = (Row_aria *) mem_allocator.align_alloc(sizeof(Row_aria));
+#elif CC_ALG == BAMBOO
+    manager = (Row_bamboo *) mem_allocator.align_alloc(sizeof(Row_bamboo));
+#elif CC_ALG == WOUND_WAIT
+    manager = (Row_ww *) mem_allocator.align_alloc(sizeof(Row_ww));
 #endif
 
 #if CC_ALG != HSTORE && CC_ALG != HSTORE_SPEC 
@@ -212,6 +230,41 @@ RC row_t::get_row(access_t type, TxnManager * txn, row_t *& row) {
   }
 #endif
 */
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+	// Bamboo / Wound-Wait: the lock entry owns a copy taken when the lock is granted (WR: private copy that is
+	// made visible on retire / commit). WAIT parks the txn; the RBB_WAKE continues it (get_row_post_wait).
+	rc = bb_man.get_row(this, type, txn, row);
+	goto end;
+#endif
+#if CC_ALG == SUNDIAL
+	// Sundial: every access works on a private copy (writes are installed at commit).
+	txn->cur_row = (row_t *) mem_allocator.alloc(sizeof(row_t));
+	txn->cur_row->init(get_table(), get_part_id());
+	rc = this->manager->access(type, txn, txn->cur_row);
+	if (rc == RCOK) {
+		row = txn->cur_row;
+	} else {
+		txn->cur_row->free_row();
+		mem_allocator.free(txn->cur_row, sizeof(row_t));
+		txn->cur_row = NULL;
+	}
+	goto end;
+#endif
+#if CC_ALG == ARIA
+	// Aria: rows only change in the commit phase, so a read sees the batch snapshot in place; a write gets a
+	// private copy that is installed at commit. Every access reserves the tuple (read-only txns do not).
+	if (!aria_ro(txn->get_timestamp()))
+		this->manager->reserve(type, txn->get_timestamp());
+	if (type == WR) {
+		txn->cur_row = (row_t *) mem_allocator.alloc(sizeof(row_t));
+		txn->cur_row->init(get_table(), get_part_id());
+		txn->cur_row->copy(this);
+		row = txn->cur_row;
+	} else {
+		row = this;
+	}
+	goto end;
+#endif
 #if CC_ALG == MAAT
 
     DEBUG_M("row_t::get_row MAAT alloc \n");
@@ -313,8 +366,15 @@ end:
 RC row_t::get_row_post_wait(access_t type, TxnManager * txn, row_t *& row) {
 
   RC rc = RCOK;
-  assert(CC_ALG == WAIT_DIE || CC_ALG == MVCC || CC_ALG == TIMESTAMP);
-#if CC_ALG == WAIT_DIE
+  assert(CC_ALG == WAIT_DIE || CC_ALG == MVCC || CC_ALG == TIMESTAMP || CC_ALG == SUNDIAL || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT);
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_man.get_row_post_wait(txn, row);
+#elif CC_ALG == SUNDIAL
+  txn->cur_row = (row_t *) mem_allocator.alloc(sizeof(row_t));
+  txn->cur_row->init(get_table(), get_part_id());
+  this->manager->post_wait(txn, txn->cur_row);
+  row = txn->cur_row;
+#elif CC_ALG == WAIT_DIE
   assert(txn->lock_ready);
 	rc = RCOK;
 	//ts_t endtime = get_sys_clock();
@@ -397,7 +457,26 @@ void row_t::return_row(RC rc, access_t type, TxnManager * txn, row_t * row) {
 	mem_allocator.free(row, sizeof(row_t));
   manager->release();
 	return;
-#elif CC_ALG == MAAT 
+#elif CC_ALG == SUNDIAL
+	assert (row != NULL);
+	if (type == WR) {
+		if (rc == Abort)
+			manager->release(txn);
+		else
+			manager->commit_write(txn, row, txn->get_commit_timestamp());
+	}
+	row->free_row();
+	mem_allocator.free(row, sizeof(row_t));
+#elif CC_ALG == ARIA
+	// RD accesses used the row in place; WR accesses own a private copy.
+	if (type == WR) {
+		assert (row != NULL && row != this);
+		if (rc != Abort)
+			manager->write(row, txn->get_timestamp());
+		row->free_row();
+		mem_allocator.free(row, sizeof(row_t));
+	}
+#elif CC_ALG == MAAT
 	assert (row != NULL);
   if (rc == Abort) {
     manager->abort(type,txn);

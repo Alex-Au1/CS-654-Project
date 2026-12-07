@@ -21,8 +21,6 @@ XENIAL_PKGS = ["libboost1.58-dev",              # header-only boost lockfree que
                "libselinux1", "libpcre3"]
 IMAGE_DEBS = ["iproute2", "libmnl0", "libelf1", "libxtables11", "libdb5.3", "libatm1"]
 
-# nanomsg 0.5-beta only ships a Windows CMake build and its autotools need autoconf (not available without sudo),
-# so it is compiled by hand with the Linux feature macros its configure.ac would define.
 NANOMSG_DEFINES = ["-DNN_HAVE_GCC", "-DNN_HAVE_LINUX", "-DNN_HAVE_STDINT", "-DNN_HAVE_EVENTFD", "-DNN_HAVE_PIPE",
                    "-DNN_HAVE_PIPE2", "-DNN_HAVE_CLOCK_MONOTONIC", "-DNN_HAVE_POLL", "-DNN_USE_EPOLL",
                    "-DNN_USE_IFADDRS", "-DNN_HAVE_ACCEPT4", "-DNN_HAVE_GETADDRINFO_A", "-DNN_HAVE_SOCKETPAIR",
@@ -68,8 +66,7 @@ SOURCE_PATCHES: List[SourcePatch] = [
 ]
 
 
-# DepsFetcher: downloads third-party deps (needs no sudo). Docker Desktop's VM has no outbound TCP on the local
-# machine, so everything is fetched from WSL.
+# DepsFetcher: downloads third-party dependencies
 class DepsFetcher:
     def __init__(self, paths: Paths):
         self.paths = paths

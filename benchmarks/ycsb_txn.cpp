@@ -100,6 +100,10 @@ RC YCSBTxnManager::run_txn() {
 
   uint64_t starttime = get_sys_clock();
 
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  if(bb_man.is_aborted(this))
+    rc = Abort;   // wounded / cascade-aborted while waiting for a remote part or a lock
+#endif
   while(rc == RCOK && !is_done()) {
     rc = run_txn_state();
   }
@@ -123,6 +127,12 @@ RC YCSBTxnManager::run_txn() {
 }
 
 RC YCSBTxnManager::run_txn_post_wait() {
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    if(bb_man.is_aborted(this)) {
+      bb_man.release_wait_entry(this);   // the granted / pending request is not an access yet
+      return Abort;
+    }
+#endif
     get_row_post_wait(row);
     next_ycsb_state();
     return RCOK;
@@ -169,6 +179,10 @@ void YCSBTxnManager::copy_remote_requests(YCSBQueryMessage * msg) {
   YCSBQuery* ycsb_query = (YCSBQuery*) query;
   //msg->requests.init(ycsb_query->requests.size());
   uint64_t dest_node_id = GET_NODE_ID(ycsb_query->requests[next_record_id]->key);
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  msg->bb_req_base = next_record_id; 
+  msg->bb_req_total = ycsb_query->requests.size();
+#endif
   while(next_record_id < ycsb_query->requests.size() && !is_local_request(next_record_id) && GET_NODE_ID(ycsb_query->requests[next_record_id]->key) == dest_node_id) {
     YCSBQuery::copy_request_to_msg(ycsb_query,msg,next_record_id++);
   }
@@ -248,6 +262,17 @@ RC YCSBTxnManager::run_ycsb_1(access_t acctype, row_t * row_local) {
 #if ISOLATION_LEVEL == READ_UNCOMMITTED
     // Release lock after write
     release_last_row_lock(); 
+#endif
+#if CC_ALG == BAMBOO
+    // Retire the write right away unless it is among the last delta fraction of the txn's requests (C6).
+    {
+      int64_t gidx = IS_LOCAL(get_txn_id()) ? (int64_t) next_record_id : (int64_t) next_record_id + bb_req_off;
+      uint64_t n = IS_LOCAL(get_txn_id()) ? ((YCSBQuery*)query)->requests.size() : bb_req_total;
+      if(gidx < (int64_t) floor(n * (1.0 - g_bb_last_retire)) || g_bb_last_retire <= 0) {
+        if(bb_man.retire(this, txn->accesses[txn->row_cnt - 1]->bb_entry) != RCOK)
+          return Abort;
+      }
+    }
 #endif
   } 
   return RCOK;

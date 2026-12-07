@@ -170,6 +170,12 @@ Message * Message::create_message(RemReqType rtype) {
     case CL_RSP:
       msg = new ClientResponseMessage;
       break;
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    case RWOUND:
+    case RBB_WAKE:
+      msg = new BambooMessage;
+      break;
+#endif
     default: assert(false);
   }
   assert(msg);
@@ -366,6 +372,15 @@ void Message::release_message(Message * msg) {
       delete m_msg;
       break;
                  }
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    case RWOUND:
+    case RBB_WAKE: {
+      BambooMessage * m_msg = (BambooMessage*)msg;
+      m_msg->release();
+      delete m_msg;
+      break;
+                 }
+#endif
     default: { assert(false); }
   }
 }
@@ -373,20 +388,28 @@ void Message::release_message(Message * msg) {
 
 uint64_t QueryMessage::get_size() {
   uint64_t size = Message::mget_size();
-#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC
+#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
   size += sizeof(ts);
 #endif
 #if CC_ALG == OCC 
   size += sizeof(start_ts);
 #endif  
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  size += sizeof(bb_attempt) + sizeof(bb_req_base) + sizeof(bb_req_total);
+#endif
   return size;
 }
 
 void QueryMessage::copy_from_txn(TxnManager * txn) {
   Message::mcopy_from_txn(txn);
-#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC
+#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
   ts = txn->get_timestamp();
   assert(ts != 0);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_attempt = txn->bb_attempt;
+  bb_req_base = 0;    // set by the workload's copy of the remote requests
+  bb_req_total = 0;
 #endif
 #if CC_ALG == OCC 
   start_ts = txn->get_start_timestamp();
@@ -395,9 +418,13 @@ void QueryMessage::copy_from_txn(TxnManager * txn) {
 
 void QueryMessage::copy_to_txn(TxnManager * txn) {
   Message::mcopy_to_txn(txn);
-#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC
+#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
   assert(ts != 0);
   txn->set_timestamp(ts);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  txn->bb_rqry_attempt = bb_attempt;
+  txn->bb_req_total = bb_req_total;
 #endif
 #if CC_ALG == OCC 
   txn->set_start_timestamp(start_ts);
@@ -409,9 +436,14 @@ void QueryMessage::copy_from_buf(char * buf) {
   Message::mcopy_from_buf(buf);
   uint64_t ptr __attribute__ ((unused));
   ptr = Message::mget_size();
-#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC
+#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
  COPY_VAL(ts,buf,ptr);
   assert(ts != 0);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+ COPY_VAL(bb_attempt,buf,ptr);
+ COPY_VAL(bb_req_base,buf,ptr);
+ COPY_VAL(bb_req_total,buf,ptr);
 #endif
 #if CC_ALG == OCC 
  COPY_VAL(start_ts,buf,ptr);
@@ -422,9 +454,14 @@ void QueryMessage::copy_to_buf(char * buf) {
   Message::mcopy_to_buf(buf);
   uint64_t ptr __attribute__ ((unused));
   ptr = Message::mget_size();
-#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC
+#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
  COPY_BUF(buf,ts,ptr);
   assert(ts != 0);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+ COPY_BUF(buf,bb_attempt,ptr);
+ COPY_BUF(buf,bb_req_base,ptr);
+ COPY_BUF(buf,bb_req_total,ptr);
 #endif
 #if CC_ALG == OCC 
  COPY_BUF(buf,start_ts,ptr);
@@ -1028,12 +1065,24 @@ void ForwardMessage::copy_to_buf(char * buf) {
 
 uint64_t PrepareMessage::get_size() {
   uint64_t size = Message::mget_size();
+#if CC_ALG == SUNDIAL
+  size += sizeof(uint64_t);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  size += sizeof(uint64_t);
+#endif
   //size += sizeof(uint64_t);
   return size;
 }
 
 void PrepareMessage::copy_from_txn(TxnManager * txn) {
   Message::mcopy_from_txn(txn);
+#if CC_ALG == SUNDIAL
+  sd_commit_ts = txn->commit_timestamp;
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_attempt = txn->bb_attempt;
+#endif
 }
 
 void PrepareMessage::copy_to_txn(TxnManager * txn) {
@@ -1043,12 +1092,24 @@ void PrepareMessage::copy_to_txn(TxnManager * txn) {
 void PrepareMessage::copy_from_buf(char * buf) {
   Message::mcopy_from_buf(buf);
   uint64_t ptr = Message::mget_size();
+#if CC_ALG == SUNDIAL
+  COPY_VAL(sd_commit_ts,buf,ptr);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  COPY_VAL(bb_attempt,buf,ptr);
+#endif
  assert(ptr == get_size());
 }
 
 void PrepareMessage::copy_to_buf(char * buf) {
   Message::mcopy_to_buf(buf);
   uint64_t ptr = Message::mget_size();
+#if CC_ALG == SUNDIAL
+  COPY_BUF(buf,sd_commit_ts,ptr);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  COPY_BUF(buf,bb_attempt,ptr);
+#endif
  assert(ptr == get_size());
 }
 
@@ -1057,6 +1118,12 @@ void PrepareMessage::copy_to_buf(char * buf) {
 uint64_t AckMessage::get_size() {
   uint64_t size = Message::mget_size();
   size += sizeof(RC);
+#if CC_ALG == ARIA
+  size += sizeof(uint64_t);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  size += sizeof(uint64_t);
+#endif
 #if CC_ALG == MAAT
   size += sizeof(uint64_t) * 2;
 #endif
@@ -1071,6 +1138,12 @@ void AckMessage::copy_from_txn(TxnManager * txn) {
   Message::mcopy_from_txn(txn);
   //rc = query->rc;
   rc = txn->get_rc();
+#if CC_ALG == ARIA
+  aria_flags = txn->aria_flags;
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  bb_attempt = txn->bb_attempt;
+#endif
 #if CC_ALG == MAAT
   lower = time_table.get_lower(txn->get_thd_id(),txn->get_txn_id());
   upper = time_table.get_upper(txn->get_thd_id(),txn->get_txn_id());
@@ -1095,6 +1168,12 @@ void AckMessage::copy_from_buf(char * buf) {
   Message::mcopy_from_buf(buf);
   uint64_t ptr = Message::mget_size();
   COPY_VAL(rc,buf,ptr);
+#if CC_ALG == ARIA
+  COPY_VAL(aria_flags,buf,ptr);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  COPY_VAL(bb_attempt,buf,ptr);
+#endif
 #if CC_ALG == MAAT
   COPY_VAL(lower,buf,ptr);
   COPY_VAL(upper,buf,ptr);
@@ -1117,6 +1196,12 @@ void AckMessage::copy_to_buf(char * buf) {
   Message::mcopy_to_buf(buf);
   uint64_t ptr = Message::mget_size();
   COPY_BUF(buf,rc,ptr);
+#if CC_ALG == ARIA
+  COPY_BUF(buf,aria_flags,ptr);
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  COPY_BUF(buf,bb_attempt,ptr);
+#endif
 #if CC_ALG == MAAT
   COPY_BUF(buf,lower,ptr);
   COPY_BUF(buf,upper,ptr);
@@ -1138,13 +1223,18 @@ void AckMessage::copy_to_buf(char * buf) {
 uint64_t QueryResponseMessage::get_size() {
   uint64_t size = Message::mget_size(); 
   size += sizeof(RC);
-  //size += sizeof(uint64_t);
+#if CC_ALG == SUNDIAL
+  size += sizeof(uint64_t);
+#endif
   return size;
 }
 
 void QueryResponseMessage::copy_from_txn(TxnManager * txn) {
   Message::mcopy_from_txn(txn);
   rc = txn->get_rc();
+#if CC_ALG == SUNDIAL
+  sd_min_cts = txn->commit_timestamp;
+#endif
 
 }
 
@@ -1158,6 +1248,9 @@ void QueryResponseMessage::copy_from_buf(char * buf) {
   Message::mcopy_from_buf(buf);
   uint64_t ptr = Message::mget_size();
   COPY_VAL(rc,buf,ptr);
+#if CC_ALG == SUNDIAL
+  COPY_VAL(sd_min_cts,buf,ptr);
+#endif
 
  assert(ptr == get_size());
 }
@@ -1166,6 +1259,9 @@ void QueryResponseMessage::copy_to_buf(char * buf) {
   Message::mcopy_to_buf(buf);
   uint64_t ptr = Message::mget_size();
   COPY_BUF(buf,rc,ptr);
+#if CC_ALG == SUNDIAL
+  COPY_BUF(buf,sd_min_cts,ptr);
+#endif
  assert(ptr == get_size());
 }
 
@@ -1178,7 +1274,7 @@ uint64_t FinishMessage::get_size() {
   size += sizeof(uint64_t); 
   size += sizeof(RC); 
   size += sizeof(bool); 
-#if CC_ALG == MAAT
+#if CC_ALG == MAAT || CC_ALG == SUNDIAL
   size += sizeof(uint64_t); 
 #endif
   return size;
@@ -1188,14 +1284,14 @@ void FinishMessage::copy_from_txn(TxnManager * txn) {
   Message::mcopy_from_txn(txn);
   rc = txn->get_rc();
   readonly = txn->query->readonly();
-#if CC_ALG == MAAT
+#if CC_ALG == MAAT || CC_ALG == SUNDIAL
   commit_timestamp = txn->get_commit_timestamp();
 #endif
 }
 
 void FinishMessage::copy_to_txn(TxnManager * txn) {
   Message::mcopy_to_txn(txn);
-#if CC_ALG == MAAT
+#if CC_ALG == MAAT || CC_ALG == SUNDIAL
   txn->commit_timestamp = commit_timestamp;
 #endif
 }
@@ -1206,7 +1302,7 @@ void FinishMessage::copy_from_buf(char * buf) {
   COPY_VAL(pid,buf,ptr);
   COPY_VAL(rc,buf,ptr);
   COPY_VAL(readonly,buf,ptr);
-#if CC_ALG == MAAT
+#if CC_ALG == MAAT || CC_ALG == SUNDIAL
   COPY_VAL(commit_timestamp,buf,ptr);
 #endif
  assert(ptr == get_size());
@@ -1218,7 +1314,7 @@ void FinishMessage::copy_to_buf(char * buf) {
   COPY_BUF(buf,pid,ptr);
   COPY_BUF(buf,rc,ptr);
   COPY_BUF(buf,readonly,ptr);
-#if CC_ALG == MAAT
+#if CC_ALG == MAAT || CC_ALG == SUNDIAL
   COPY_BUF(buf,commit_timestamp,ptr);
 #endif
  assert(ptr == get_size());
@@ -1347,6 +1443,10 @@ void YCSBQueryMessage::copy_from_txn(TxnManager * txn) {
 
 void YCSBQueryMessage::copy_to_txn(TxnManager * txn) {
   QueryMessage::copy_to_txn(txn);
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  // local request i of the participant is request i + bb_req_off of the whole txn
+  txn->bb_req_off = (int64_t) bb_req_base - (int64_t) ((YCSBQuery*)(txn->query))->requests.size();
+#endif
   //((YCSBQuery*)(txn->query))->requests.copy(requests);
   ((YCSBQuery*)(txn->query))->requests.append(requests);
 }
@@ -1766,3 +1866,25 @@ void PPSQueryMessage::copy_to_buf(char * buf) {
 
 }
 
+
+/************************/
+
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+uint64_t BambooMessage::get_size() {
+  return Message::mget_size() + sizeof(attempt);
+}
+
+void BambooMessage::copy_from_buf(char * buf) {
+  Message::mcopy_from_buf(buf);
+  uint64_t ptr = Message::mget_size();
+  COPY_VAL(attempt,buf,ptr);
+  assert(ptr == get_size());
+}
+
+void BambooMessage::copy_to_buf(char * buf) {
+  Message::mcopy_to_buf(buf);
+  uint64_t ptr = Message::mget_size();
+  COPY_BUF(buf,attempt,ptr);
+  assert(ptr == get_size());
+}
+#endif

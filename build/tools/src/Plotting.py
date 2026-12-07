@@ -4,7 +4,7 @@ from .Experiments import ExperimentKind
 from .Results import Points, ResultsTools
 
 
-# PlottingTools: paper-style figures (Fig 9 network delay, Fig 2/3 sweeps) plus the helpers prod plots reuse
+# PlottingTools: Tools for helping with plotting
 class PlottingTools:
     SETUP = "Deneva YCSB, 2 servers + 2 clients (2 cores each)"
     ZERO_X = 0.03   # where delay=0 is drawn on a log axis

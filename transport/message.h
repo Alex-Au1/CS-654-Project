@@ -103,7 +103,7 @@ public:
   //uint64_t txn_id;
   //uint64_t batch_id;
   bool readonly;
-#if CC_ALG == MAAT
+#if CC_ALG == MAAT || CC_ALG == SUNDIAL
   uint64_t commit_timestamp;
 #endif
 };
@@ -159,6 +159,9 @@ public:
 
   RC rc;
   uint64_t pid;
+#if CC_ALG == SUNDIAL
+  uint64_t sd_min_cts;
+#endif
 
 };
 
@@ -176,6 +179,12 @@ public:
 #if CC_ALG == MAAT
   uint64_t lower;
   uint64_t upper;
+#endif
+#if CC_ALG == ARIA
+  uint64_t aria_flags;   // RACK_PREP: the participant's conflict flags
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  uint64_t bb_attempt;   // RACK_PREP: the attempt this vote belongs to (stale votes are dropped)
 #endif
 
   // For Calvin PPS: part keys from secondary lookup for sequencer response
@@ -195,6 +204,26 @@ public:
   uint64_t pid;
   RC rc;
   uint64_t txn_id;
+#if CC_ALG == SUNDIAL
+  uint64_t sd_commit_ts;
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  uint64_t bb_attempt;
+#endif
+};
+
+// BAMBOO / WOUND_WAIT: RWOUND (node to home node) and RBB_WAKE (local work queue only).
+class BambooMessage : public Message {
+public:
+  void copy_from_buf(char * buf);
+  void copy_to_buf(char * buf);
+  void copy_from_txn(TxnManager * txn) {}
+  void copy_to_txn(TxnManager * txn) {}
+  uint64_t get_size();
+  void init() {}
+  void release() {}
+
+  uint64_t attempt;
 };
 
 class ForwardMessage : public Message {
@@ -349,8 +378,13 @@ public:
   void release() {}
 
   uint64_t pid;
-#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC
+#if CC_ALG == WAIT_DIE || CC_ALG == TIMESTAMP || CC_ALG == MVCC || CC_ALG == SUNDIAL || CC_ALG == ARIA || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
   uint64_t ts;
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  uint64_t bb_attempt;    // the coordinator's attempt number of this txn
+  uint64_t bb_req_base;   // global index of the first request in this message (retire point delta)
+  uint64_t bb_req_total;  // requests in the whole txn
 #endif
 #if CC_ALG == MVCC 
   uint64_t thd_id;

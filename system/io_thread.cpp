@@ -30,6 +30,9 @@
 #include "message.h"
 #include "client_txn.h"
 #include "work_queue.h"
+#if CC_ALG == ARIA
+#include "aria.h"
+#endif
 
 void InputThread::setup() {
 
@@ -47,6 +50,19 @@ void InputThread::setup() {
       } else {
         assert(ISSERVER || ISREPLICA);
         //printf("Received Msg %d from node %ld\n",msg->rtype,msg->return_node_id);
+#if CC_ALG == ARIA
+      // Aria: client txns wait for the next batch; RDONE is the batch barrier.
+      if(msg->rtype == CL_QRY && ISCLIENTN(msg->get_return_id())) {
+        aria_man.enqueue_new(msg);
+        msgs->erase(msgs->begin());
+        continue;
+      }
+      if(msg->rtype == RDONE) {
+        msgs->erase(msgs->begin());
+        aria_man.on_done(msg);
+        continue;
+      }
+#endif
 #if CC_ALG == CALVIN
       if(msg->rtype == CALVIN_ACK ||(msg->rtype == CL_QRY && ISCLIENTN(msg->get_return_id()))) {
         work_queue.sequencer_enqueue(get_thd_id(),msg);
@@ -157,6 +173,19 @@ RC InputThread::server_recv_loop() {
         msgs->erase(msgs->begin());
         continue;
       }
+#if CC_ALG == ARIA
+      // Aria: client txns wait for the next batch; RDONE is the batch barrier.
+      if(msg->rtype == CL_QRY && ISCLIENTN(msg->get_return_id())) {
+        aria_man.enqueue_new(msg);
+        msgs->erase(msgs->begin());
+        continue;
+      }
+      if(msg->rtype == RDONE) {
+        msgs->erase(msgs->begin());
+        aria_man.on_done(msg);
+        continue;
+      }
+#endif
 #if CC_ALG == CALVIN
       if(msg->rtype == CALVIN_ACK ||(msg->rtype == CL_QRY && ISCLIENTN(msg->get_return_id()))) {
         work_queue.sequencer_enqueue(get_thd_id(),msg);

@@ -7,25 +7,26 @@ from typing import Dict, List, Optional
 from tools.src.Config import BuildConfig
 from tools.src.Settings import REPO_ROOT, Paths
 
-PROJECT_TAG = "deneva-repro"          # every AWS resource gets Project=<this> plus Cluster=<name>
-MAX_SERVERS = 8                       # the user's cap: up to 8 servers + 8 clients
-NODE_COUNTS = [1, 2, 4, 8]            # server counts for the scalability experiment (paper Fig 5-8 go to 64)
-REMOTE_ROOT = os.environ.get("DENEVA_REMOTE_ROOT", "/home/ubuntu/deneva")   # on each instance: bin/, v<n>o<off>/, results/ (env override is for offline tests)
+PROJECT_TAG = "deneva-repro"
+MAX_SERVERS = 8
+NODE_COUNTS = [1, 2, 4, 8]
+RESULTS_DIR = REPO_ROOT / "results" / "prod"
+PROD_ALGS = ["NO_WAIT", "WAIT_DIE", "MAAT", "CALVIN", "SUNDIAL", "ARIA", "BAMBOO", "WOUND_WAIT"]
+REMOTE_ROOT = os.environ.get("DENEVA_REMOTE_ROOT", "/home/ubuntu/deneva")
 SSH_USER = "ubuntu"
 AMI_SSM_PARAM = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
-BYTES_PER_ROW = 1750                  # measured locally: ~3.5 GB server RSS for 2,097,152 rows (incl. index)
-BASE_MEM_GB = 1.5                     # process + message buffers + OS headroom
-TPCC_BASE_MB = 3200                   # measured locally (NODE_CNT=1): 4.8 GB RSS at 16 warehouses, 6.5 GB at 32
-TPCC_MB_PER_WH = 106                  #   -> ~106 MB per warehouse on a ~3.1 GB base
-TPCC_GROWTH_GB = 2.0                  # neworder inserts orders/order lines during the 120 s run
-PAPER_WH_PER_SERVER = 128             # paper Fig 10: 128 warehouses per server
-PPS_MEM_GB = 1.5                      # measured locally: 1.2 GB RSS
-WORKLOADS_ALL = ["ycsb", "tpcc", "pps"]   # compile-time WORKLOAD values (lower case in paths)
-VCPU_QUOTA_CODE = "L-1216C47A"        # Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances, in vCPUs
+BYTES_PER_ROW = 1750
+BASE_MEM_GB = 1.5
+TPCC_BASE_MB = 3200
+TPCC_MB_PER_WH = 106
+TPCC_GROWTH_GB = 2.0
+PAPER_WH_PER_SERVER = 128
+PPS_MEM_GB = 1.5
+WORKLOADS_ALL = ["ycsb", "tpcc", "pps"]
+VCPU_QUOTA_CODE = "L-1216C47A"
 
 
-# InstanceType: what the planner needs about an EC2 type. Prices are us-east-1 Linux on-demand figures known at
-# the time of writing and are NOT confirmed: use `plan --live` (AWS Pricing API) or --price before launching.
+# InstanceType: what the planner needs about an EC2 type.
 @dataclass(frozen=True)
 class InstanceType:
     name: str
@@ -45,7 +46,7 @@ INSTANCE_TYPES: Dict[str, InstanceType] = {t.name: t for t in [
     InstanceType("r6i.2xlarge", 8, 64, 0.504),
 ]}
 
-REGION_LOCATIONS = {   # Pricing API "location" names
+REGION_LOCATIONS = {
     "us-east-1": "US East (N. Virginia)", "us-east-2": "US East (Ohio)", "us-west-1": "US West (N. California)",
     "us-west-2": "US West (Oregon)", "ca-central-1": "Canada (Central)", "eu-west-1": "EU (Ireland)",
     "eu-central-1": "EU (Frankfurt)",
@@ -92,14 +93,16 @@ def defaultWhPerServer(itype: InstanceType) -> int:
 
 
 def prodPaths(work: Optional[Path] = None, data: Optional[Path] = None) -> Paths:
-    """deps/prefix are shared with the local build (~/deneva-build); binaries, inventory and results live in
-    <project>/deneva-aws (bin/<workload>/n<N>/<ALG>/, results/, inventory-<cluster>.json)."""
+    """deps/prefix are shared with the local build (~/deneva-build); binaries and the inventory live in
+    <project>/deneva-aws (bin/<workload>/n<N>/<ALG>/, inventory-<cluster>.json). Results and graphs go to the
+    user's folder CS-654-Project/results/prod (RESULTS_DIR); with an explicit data dir (offline tests) they stay
+    in <data>/results."""
     p = Paths()
-    return Paths(work=work or p.work, data=data or REPO_ROOT.parent / "deneva-aws")
+    return Paths(work=work or p.work, data=data or REPO_ROOT.parent / "deneva-aws",
+                 resultsDir=None if data else RESULTS_DIR)
 
 
-# Plan: what a launch would create and roughly what it costs (instance-hours only; in-AZ traffic over private IPs
-# is free, an 8 GB gp3 root volume is ~$0.0009/hour per instance).
+# Plan: Approximation of cost for running on AWS
 @dataclass
 class Plan:
     itype: InstanceType

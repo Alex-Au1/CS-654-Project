@@ -1,25 +1,5 @@
 #!/usr/bin/env python3
-"""Local driver for the Deneva reproduction: 2 servers + 2 clients as Docker Desktop containers (2 cores each).
-
-Run inside WSL. Plotting needs matplotlib, so use the venv:
-    ~/deneva-build/venv/bin/python build/local/Driver.py <command> [options]
-
-Commands:
-    fetch-deps     download nanomsg, jemalloc, boost headers and iproute2 debs
-    build          build deps and static rundb/runcl per protocol (--algs)
-    image          build the offline deneva-node image (imports ubuntu:16.04 if missing)
-    docker-start   start Docker Desktop (clears stale socket files first)
-    up / down      create / remove the 4 containers and their network
-    status         list the containers
-    trial          one trial per --algs at --delay, logs in results/<--name>
-    sweep          resumable paper sweeps (--exp, --values, --reps, --algs)
-    plot / table   figures / median +- spread tables for --exp
-    calvin-check   flag CALVIN runs with a runaway sequencer
-    clock-watch    watch for wall-clock steps (--seconds, --thresh)
-
-Typical flow after a reboot: docker-start, up, sweep --exp all --reps 3, plot, down.
-From scratch: fetch-deps, build, image, then the flow above.
-"""
+import shutil
 import sys
 from enum import Enum
 from pathlib import Path
@@ -31,12 +11,16 @@ sys.path.insert(0, str(LOCAL_DIR))
 
 from tools.src.ClockWatch import ClockWatchTools                                  # noqa: E402
 from tools.src.CommandBuilder import BaseCommandBuilder                           # noqa: E402
-from tools.src.Config import ALL_ALGS, BuildConfig                                # noqa: E402
+from tools.src.Config import ALL_ALGS, KNOWN_ALGS, BuildConfig, CcAlg, ConfigTools             # noqa: E402
 from tools.src.DenevaBuild import DenevaBuilder, DepsFetcher                      # noqa: E402
 from tools.src.Experiments import EXPERIMENTS, ExperimentKind, Sweeper            # noqa: E402
 from tools.src.Results import ResultsTools                                        # noqa: E402
 from tools.src.Settings import Paths                                              # noqa: E402
 from tools.src.Shell import ShellTools                                            # noqa: E402
+from tools.src.SundialCompare import SundialCompareTools                          # noqa: E402
+from tools.src.AriaVerify import AriaVerifyTools                                  # noqa: E402
+from tools.src.BambooVerify import BambooVerifyTools                              # noqa: E402
+from tools.src.SundialVerify import SundialVerifyTools                            # noqa: E402
 from DockerCluster import DockerCli, DockerCluster, DockerDesktop                  # noqa: E402
 
 
@@ -55,6 +39,10 @@ class Command(Enum):
     Table = "table"                 # median +- spread tables for --exp (also written to results/<exp>/table.md)
     CalvinCheck = "calvin-check"    # flag CALVIN runs with a runaway sequencer
     ClockWatch = "clock-watch"      # watch for wall-clock steps (--seconds, --thresh)
+    SundialVerify = "sundial-verify"  # trial of the SUNDIAL_VERIFY build + offline serializability check
+    SundialTable = "sundial-table"    # comparison table for results/<--name>/<config>_r<rep>/
+    AriaVerify = "aria-verify"        # trial of the ARIA_VERIFY build + offline serializability check
+    BambooVerify = "bamboo-verify"    # trial of the BB_VERIFY builds (--algs BAMBOO WOUND_WAIT) + offline check
 
 
 EXP_CHOICES = [k.value for k in ExperimentKind] + ["all"]
@@ -67,14 +55,19 @@ class DriverCommandBuilder(BaseCommandBuilder):
 
     def parseArgs(self):
         self._args.command = Command(self._args.command)
-        unknown = [a for a in self._args.algs if a not in ALL_ALGS]
+        unknown = [a for a in self._args.algs if a not in KNOWN_ALGS]
         if unknown:
-            self._argParser.error(f"unknown --algs {unknown}; choose from {' '.join(ALL_ALGS)}")
+            self._argParser.error(f"unknown --algs {unknown}; choose from {' '.join(KNOWN_ALGS)}")
+        _, unsupported = ConfigTools.split(self._args.algs, self._args.workload)
+        if unsupported:   # e.g. BAMBOO / WOUND_WAIT hook only the YCSB benchmark
+            self._argParser.error(f"--algs {' '.join(unsupported)} do not support --workload {self._args.workload} "
+                                  f"(YCSB only); drop them or use --workload ycsb")
 
     def _addArguments(self):
         p = self._argParser
         p.add_argument("command", type=str, choices=[c.value for c in Command], help="what to run (see above)")
-        p.add_argument("--algs", type=str, nargs="+", default=list(ALL_ALGS), help="protocols (default: all six)")
+        p.add_argument("--algs", type=str, nargs="+", default=list(ALL_ALGS),
+                       help="protocols (default: the paper's six; SUNDIAL, ARIA, BAMBOO and WOUND_WAIT are ours)")
         p.add_argument("--exp", type=str, choices=EXP_CHOICES, default="all", help="experiment for sweep/plot/table")
         p.add_argument("--values", type=str, nargs="+", default=None,
                        help="sweep values (delays in ms, thetas or update fractions); default: the paper set")
@@ -84,6 +77,9 @@ class DriverCommandBuilder(BaseCommandBuilder):
         p.add_argument("--extra", type=str, default="", help="extra Deneva runtime args for trial, e.g. '-zipf0.8'")
         p.add_argument("--timeout", type=int, default=600, help="per-trial timeout in seconds")
         p.add_argument("--jobs", type=int, default=12, help="parallel compile jobs")
+        p.add_argument("--workload", type=str, choices=["ycsb", "tpcc", "pps"], default="ycsb",
+                       help="build / trial / sundial-verify / aria-verify: compile-time workload; tpcc and pps binaries live in "
+                            "bin/<ALG>_TPCC, bin/<ALG>_PPS (default ycsb = bin/<ALG>)")
         p.add_argument("--rows-per-part", type=int, default=BuildConfig.rowsPerPart, help="YCSB rows per partition")
         p.add_argument("--threads", type=int, default=BuildConfig.threadCnt, help="server worker threads")
         p.add_argument("--warmup", type=int, default=BuildConfig.warmupS, help="warm-up seconds")
@@ -92,8 +88,28 @@ class DriverCommandBuilder(BaseCommandBuilder):
                        help="work dir for deps, source copies and built binaries (default ~/deneva-build)")
         p.add_argument("--data", type=str, default=str(Paths.data),
                        help="data dir holding image/, bin/ and results/ (default <project>/deneva-docker)")
+        p.add_argument("--sundial-verify", action="store_true",
+                       help=f"build: SUNDIAL with commit logging, into bin/{SundialVerifyTools.VERIFY_BIN} "
+                            "(for sundial-verify)")
+        p.add_argument("--aria-verify", action="store_true",
+                       help=f"build: ARIA with access logging, into bin/{AriaVerifyTools.VERIFY_BIN} (for aria-verify)")
+        p.add_argument("--bamboo-verify", action="store_true",
+                       help=f"build: BAMBOO / WOUND_WAIT (--algs) with commit logging, into "
+                            f"bin/{BambooVerifyTools.VERIFY_BIN}_<ALG> (for bamboo-verify)")
         p.add_argument("--seconds", type=float, default=600, help="clock-watch duration")
         p.add_argument("--thresh", type=float, default=0.2, help="clock-watch threshold in ms")
+
+
+def bambooAlgs(algs):
+    out = [a for a in algs if a in (CcAlg.Bamboo.value, CcAlg.WoundWait.value)]
+    if not out:
+        raise RuntimeError("--bamboo-verify / bamboo-verify need --algs BAMBOO and/or WOUND_WAIT")
+    return out
+
+
+# binFor: the bin/ folder of a build: <name> for YCSB, <name>_TPCC / <name>_PPS for the other workloads
+def binFor(name: str, workload: str) -> str:
+    return name if workload == "ycsb" else f"{name}_{workload.upper()}"
 
 
 def experiments(exp: str):
@@ -108,8 +124,35 @@ def main():
     if cmd == Command.FetchDeps:
         DepsFetcher(paths).fetch()
     elif cmd == Command.Build:
-        cfg = BuildConfig(threadCnt=args.threads, rowsPerPart=args.rows_per_part, warmupS=args.warmup, doneS=args.done)
-        DenevaBuilder(paths, cfg, args.jobs).build(args.algs)
+        cfg = BuildConfig(threadCnt=args.threads, rowsPerPart=args.rows_per_part, warmupS=args.warmup, doneS=args.done,
+                          sundialVerify=args.sundial_verify, ariaVerify=args.aria_verify,
+                          bambooVerify=args.bamboo_verify, workload=args.workload.upper())
+        builder = DenevaBuilder(paths, cfg, args.jobs)
+        if args.sundial_verify:
+            builder.buildDeps()
+            vb = binFor(SundialVerifyTools.VERIFY_BIN, args.workload)
+            builder.buildAlg(CcAlg.Sundial.value, outDir=paths.buildBin / vb, srcDir=paths.srcCopy(vb))
+        elif args.aria_verify:
+            builder.buildDeps()
+            vb = binFor(AriaVerifyTools.VERIFY_BIN, args.workload)
+            builder.buildAlg(CcAlg.Aria.value, outDir=paths.buildBin / vb, srcDir=paths.srcCopy(vb))
+        elif args.bamboo_verify:
+            builder.buildDeps()
+            for alg in bambooAlgs(args.algs):
+                vb = BambooVerifyTools.verifyBin(alg)
+                builder.buildAlg(alg, outDir=paths.buildBin / vb, srcDir=paths.srcCopy(vb))
+        elif args.workload != "ycsb":
+            builder.buildDeps()
+            for alg in args.algs:
+                b = binFor(alg, args.workload)
+                builder.buildAlg(alg, outDir=paths.buildBin / b, srcDir=paths.srcCopy(b))
+        else:
+            builder.build(args.algs)
+    elif cmd == Command.SundialTable:
+        root = paths.results / args.name
+        table = SundialCompareTools.markdown(SundialCompareTools.load(root))
+        (root / "table.md").write_text(table + "\n")
+        ShellTools.log(table)
     elif cmd == Command.ClockWatch:
         ClockWatchTools.watchClockSteps(args.seconds, args.thresh)
     elif cmd == Command.CalvinCheck:
@@ -158,9 +201,52 @@ def main():
             cluster.syncBinaries()
             extra = args.extra.split()
             for alg in args.algs:
-                res = cluster.runTrial(alg, args.delay, args.name, extra, args.timeout)
+                res = cluster.runTrial(binFor(alg, args.workload), args.delay, args.name, extra, args.timeout)
                 if res:
                     ShellTools.log(res.line())
+        elif cmd == Command.SundialVerify:
+            cluster.requireEngine()
+            cluster.syncBinaries()
+            logDir = paths.results / SundialVerifyTools.LOG_DIR
+            shutil.rmtree(logDir, ignore_errors=True)
+            res = cluster.runTrial(binFor(SundialVerifyTools.VERIFY_BIN, args.workload), args.delay, args.name,
+                                   args.extra.split(), args.timeout)
+            if res:
+                ShellTools.log(res.line())
+            report = SundialVerifyTools.check(logDir)
+            ShellTools.log(report.text())
+            if not report.ok:
+                raise RuntimeError("serializability violations found")
+        elif cmd == Command.AriaVerify:
+            cluster.requireEngine()
+            cluster.syncBinaries()
+            logDir = paths.results / AriaVerifyTools.LOG_DIR
+            shutil.rmtree(logDir, ignore_errors=True)
+            res = cluster.runTrial(binFor(AriaVerifyTools.VERIFY_BIN, args.workload), args.delay, args.name,
+                                   args.extra.split(), args.timeout)
+            if res:
+                ShellTools.log(res.line())
+            report = AriaVerifyTools.check(logDir)
+            ShellTools.log(report.text())
+            if not report.ok:
+                raise RuntimeError("serializability violations found")
+        elif cmd == Command.BambooVerify:
+            cluster.requireEngine()
+            cluster.syncBinaries()
+            failed = []
+            for alg in bambooAlgs(args.algs):
+                logDir = paths.results / BambooVerifyTools.LOG_DIR
+                shutil.rmtree(logDir, ignore_errors=True)
+                res = cluster.runTrial(BambooVerifyTools.verifyBin(alg), args.delay, args.name, args.extra.split(),
+                                       args.timeout)
+                if res:
+                    ShellTools.log(res.line())
+                report = BambooVerifyTools.check(logDir)
+                ShellTools.log(f"[{alg}] " + report.text())
+                if not report.ok:
+                    failed.append(alg)
+            if failed:
+                raise RuntimeError(f"serializability violations found: {' '.join(failed)}")
         elif cmd == Command.Sweep:
             cluster.requireEngine()
             cluster.syncBinaries()

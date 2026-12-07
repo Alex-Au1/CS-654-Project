@@ -1,9 +1,3 @@
-"""EC2 lifecycle for the Deneva cluster, via boto3 (imported lazily so planning/plotting work without it).
-
-Install once in WSL:  ~/deneva-build/venv/bin/pip install boto3
-Credentials come from the normal AWS chain (~/.aws/credentials, AWS_PROFILE, env vars); this code never reads or
-stores them. Everything it creates is tagged Project=deneva-repro, Cluster=<name>, so discovery is by tag.
-"""
 import json
 import time
 import urllib.request

@@ -21,6 +21,7 @@
 #include "helper.h"
 #include "semaphore.h"
 #include "array.h"
+#include "bamboo.h"
 //#include "wl.h"
 
 class Workload;
@@ -42,6 +43,14 @@ public:
 	row_t * 	orig_row;
 	row_t * 	data;
 	row_t * 	orig_data;
+	uint64_t sd_wts;   // Sundial: the tuple's (wts, rts) seen by this access
+	uint64_t sd_rts;
+#if CC_ALG == ARIA
+	uint64_t aria_ver; // Aria: stamp of the version this access read (ARIA_VERIFY only)
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+	BBLockEntry * bb_entry; // Bamboo / Wound-Wait: this access's lock request (owns the data copies)
+#endif
 	void cleanup();
 };
 
@@ -198,6 +207,30 @@ public:
     void set_commit_timestamp(uint64_t timestamp) {commit_timestamp = timestamp;}
     uint64_t greatest_write_timestamp;
     uint64_t greatest_read_timestamp;
+    uint64_t sd_wts;   // Sundial: (wts, rts) handed from Row_sundial to get_row
+    uint64_t sd_rts;
+#if CC_ALG == ARIA
+    uint32_t aria_flags;   // Aria: ARIA_RAW / ARIA_WAR / ARIA_WAW found in the commit phase (OR over all nodes)
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    // Bamboo / Wound-Wait state of this node's part of the txn (see concurrency_control/bamboo.h)
+    volatile uint64_t bb_state;      // [attempt | commit barrier count | status]
+    volatile int bb_park;            // 0 idle, 1 parked, 2 woken (RBB_WAKE queued)
+    int bb_wait_kind;                // BBWait
+    BBLockEntry * bb_wait_entry;     // the parked lock request
+    BBLockEntry * bb_cur_entry;      // hand-off from row_t::get_row to the new Access
+    uint64_t bb_attempt;             // attempt number of this txn (coordinator's count)
+    uint64_t bb_rqry_attempt;        // participant: attempt carried by the last RQRY
+    volatile int bb_req_sent;        // a wound request for this (prepared) part was sent
+    int bb_phase;                    // coordinator: BBPhase
+    bool bb_fin_done;                // participant: RFIN processed for this attempt
+    bool bb_valid;                   // begin() ran since this TxnManager left the pool
+    int64_t bb_req_off;              // participant: global request index = local index + bb_req_off
+    uint64_t bb_req_total;           // participant: requests in the whole txn
+    RC bb_commit_local();            // wait for the commit barrier, then RUNNING -> COMMITTED
+    RC bb_prepare();                 // participant vote: barrier 0 -> PREPARED (yes) / aborted (no) / WAIT
+    RC bb_abort_votes();             // coordinator: abort while waiting for votes (RFIN abort to everyone)
+#endif
     std::set<uint64_t> * uncommitted_reads;
     std::set<uint64_t> * uncommitted_writes;
     std::set<uint64_t> * uncommitted_writes_y;

@@ -304,6 +304,18 @@ enum PPSTxnType {PPS_ALL = 0,
 #define VLL             9
 #define CALVIN      10
 #define MAAT      11
+#define SUNDIAL   13 
+#define SUNDIAL_VERIFY false
+#define ARIA      14
+#define ARIA_BATCH_SIZE 1000
+#define ARIA_REORDER true 
+#define ARIA_READ_ONLY_OPT true
+#define ARIA_VERIFY false
+#define BAMBOO    15
+#define WOUND_WAIT 16
+#define BB_LAST_RETIRE 0
+#define BB_DEBUG_DUMP false 
+#define BB_VERIFY false
 #define WDL           12
 // TIMESTAMP allocation method.
 #define TS_MUTEX          1

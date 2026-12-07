@@ -109,8 +109,7 @@ class DockerDesktop:
         for pkg in IMAGE_DEBS:
             for deb in (self.paths.deps / "debs").glob(f"{pkg}_*.deb"):
                 shutil.copy2(deb, img / "debs" / deb.name)
-        (img / "cfg").mkdir(exist_ok=True)
-        shutil.copy2(self.paths.repo / "benchmarks" / "YCSB_schema.txt", img / "cfg" / "YCSB_schema.txt")
+        DockerCluster.stageSchemas(self.paths)
         (img / "cfg" / "ifconfig.txt").write_text("".join(f"{n.ip}\n" for n in sorted(nodes, key=lambda n: n.nodeId)))
         if not (img / "Dockerfile").exists():
             raise RuntimeError(f"missing {img / 'Dockerfile'}")
@@ -118,8 +117,7 @@ class DockerDesktop:
         ShellTools.log(f"built {IMAGE}")
 
 
-# DockerCluster: the 4 local containers on a private bridge, each pinned to 2 cores. Binaries and results are
-# bind-mounted, so trial logs land directly in paths.results.
+# DockerCluster: The local docker build of the setup
 class DockerCluster(Cluster):
     def __init__(self, docker: DockerCli, paths: Paths, nodes: List[Node] = None, serverCnt: int = 2):
         super().__init__(nodes or LOCAL_NODES, serverCnt, localResults=paths.results,
@@ -140,8 +138,11 @@ class DockerCluster(Cluster):
         self.paths.clusterBin.mkdir(parents=True, exist_ok=True)
         self.paths.results.mkdir(parents=True, exist_ok=True)
         self.syncBinaries()
+
         if not self.docker.ok("network", "inspect", NETWORK):
             self.docker("network", "create", "--subnet", SUBNET, NETWORK)
+        schemas = DockerCluster.stageSchemas(self.paths)
+
         for n in self.nodes:
             self.docker("rm", "-f", n.name, check=False)
             mem = SERVER_MEM if n.isServer(self.serverCnt) else CLIENT_MEM
@@ -150,7 +151,25 @@ class DockerCluster(Cluster):
                         "-v", f"{self.docker.hostPath(self.paths.clusterBin)}:{self.remoteBin}:ro",
                         "-v", f"{self.docker.hostPath(self.paths.results)}:{self.remoteResults}",
                         IMAGE)
+            # SCHEMA_PATH=/deneva/cfg/ is baked into the image, which older builds gave only YCSB_schema.txt:
+            # copy every workload's schema in, so TPCC and PPS builds run without rebuilding the image.
+            for schema in schemas:
+                self.docker("cp", self.docker.hostPath(schema), f"{n.name}:/deneva/cfg/{schema.name}")
+
             ShellTools.log(f"up: {n.name} ip={n.ip} node={n.nodeId} cpus={n.cpus} mem={mem}")
+
+    # stageSchemas: copy the checkout's benchmarks/*_schema.txt (YCSB, TPCC_full/short, PPS) into <image>/cfg with
+    # Carriage Returns stripped (a CRLF checkout breaks Deneva's schema parser); returns the staged files.
+    @staticmethod
+    def stageSchemas(paths: Paths) -> List[Path]:
+        cfg = paths.imageDir / "cfg"
+        cfg.mkdir(parents=True, exist_ok=True)
+        out = []
+        for src in sorted((paths.repo / "benchmarks").glob("*_schema.txt")):
+            dst = cfg / src.name
+            dst.write_bytes(src.read_bytes().replace(b"\r", b""))
+            out.append(dst)
+        return out
 
     def down(self):
         self.requireEngine()

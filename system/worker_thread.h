@@ -49,6 +49,14 @@ public:
     RC process_log_msg(Message * msg);
     RC process_log_msg_rsp(Message * msg);
     RC process_log_flushed(Message * msg);
+#if CC_ALG == ARIA
+    RC process_aria_commit(Message * msg);
+    RC aria_decide();
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+    RC process_bb_wake(Message * msg);
+    RC bb_finish_multi();
+#endif
     RC init_phase();
     uint64_t get_next_txn_id();
     bool is_cc_new_timestamp();

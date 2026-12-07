@@ -62,7 +62,15 @@ public:
   void restart_txn(uint64_t thd_id, uint64_t txn_id,uint64_t batch_id);
   void release_transaction_manager(uint64_t thd_id, uint64_t txn_id, uint64_t batch_id);
   void update_min_ts(uint64_t thd_id, uint64_t txn_id,uint64_t batch_id,uint64_t ts);
-  uint64_t get_min_ts(uint64_t thd_id); 
+  uint64_t get_min_ts(uint64_t thd_id);
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+  // Find without creating; holds the pool's modify flag until bb_unlock (the txn cannot be released meanwhile).
+  TxnManager * bb_lock_find(uint64_t thd_id, uint64_t txn_id);
+  void bb_unlock(uint64_t thd_id, uint64_t txn_id);
+  // RBB_WAKE: 0 = no such txn (stale), 1 = found and now exclusively ours (txn_ready unset), 2 = busy (retry)
+  int bb_acquire(uint64_t thd_id, uint64_t txn_id, TxnManager *& txn_man);
+  void bb_dump();   // BB_DEBUG_DUMP: after the run, unsynchronized
+#endif
 
 private:
   bool is_matching_txn_node(txn_node_t t_node, uint64_t txn_id, uint64_t batch_id);

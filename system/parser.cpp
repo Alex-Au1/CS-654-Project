@@ -16,6 +16,12 @@
 
 #include "global.h"
 #include "helper.h"
+#if CC_ALG == ARIA
+#include "aria.h"
+#endif
+#if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
+#include "bamboo.h"
+#endif
 
 void print_usage() {
 	printf("[usage]:\n");
@@ -91,6 +97,18 @@ void parser(int argc, char * argv[]) {
 			g_thread_cnt = atoi( &argv[i][5] );
     else if (argv[i][1] == 'a' && argv[i][2] == 'b' && argv[i][3] == 'r' && argv[i][4] == 't')
 			g_abort_penalty = atoi( &argv[i][5] );
+#if CC_ALG == ARIA
+    else if (argv[i][1] == 'a' && argv[i][2] == 'b' && argv[i][3] == 's')
+			g_aria_batch_size = atoi( &argv[i][4] );
+    else if (argv[i][1] == 'a' && argv[i][2] == 'r' && argv[i][3] == 'o')
+			g_aria_reorder = atoi( &argv[i][4] ) != 0;
+    else if (argv[i][1] == 'a' && argv[i][2] == 'r' && argv[i][3] == 'f')
+			g_aria_retry_first = atoi( &argv[i][4] ) != 0;
+#endif
+#if CC_ALG == BAMBOO
+    else if (argv[i][1] == 'b' && argv[i][2] == 'b' && argv[i][3] == 'd')
+			g_bb_last_retire = atof( &argv[i][4] );
+#endif
     else if (argv[i][1] == 'z' && argv[i][2] == 'i' && argv[i][3] == 'p' && argv[i][4] == 'f')
 			g_zipf_theta = atof( &argv[i][5] );
     else if (argv[i][1] == 'n' && argv[i][2] == 'i' && argv[i][3] == 'd')
