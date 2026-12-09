@@ -1,0 +1,9 @@
+alg,delay_ms,rep,tput_total,tput_s0,tput_s1,commits,aborts,extra
+NO_WAIT,0,1,27433,2885,3451,1645972,3756054,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+WAIT_DIE,0,1,1540,260,192,92406,6375338,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+MAAT,0,1,19577,1964,2707,1174613,813706,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+CALVIN,0,1,59190,7252,7259,3551424,0,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+SUNDIAL,0,1,31358,3162,3781,1881508,2205668,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+ARIA,0,1,10149,3144,2277,608923,1063077,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+BAMBOO,0,1,22816,2791,2905,1368935,1226253,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1
+WOUND_WAIT,0,1,15738,1967,1980,944281,55725,-zipf0.6 -tw0.5 -w0.5 -rpq16 -ppt6 -sppt1

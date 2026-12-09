@@ -1,0 +1,4 @@
+Latency (8 servers),SUNDIAL,BAMBOO,ARIA
+"99th percentile, theta = 0.6",2.26 s,13.59 s,0.38 s
+"Average, theta = 0.6",422 ms,"1,303 ms",271 ms
+"99th percentile, theta = 0.7",27.79 s,57.60 s,57.54 s

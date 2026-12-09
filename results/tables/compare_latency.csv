@@ -1,0 +1,4 @@
+Workload,SUNDIAL,BAMBOO,WOUND_WAIT,ARIA,NO_WAIT,WAIT_DIE,MAAT (OCC),CALVIN
+Read-only,0.70 s,0.62 s,0.64 s,0.15 s,0.33 s,0.31 s,0.55 s,1.63 s
+theta 0.6,2.26 s,13.59 s,20.69 s,0.38 s,2.92 s,46.40 s,2.44 s,1.63 s
+theta 0.7,27.79 s,57.60 s,45.48 s,57.54 s,47.54 s,60.00 s,31.86 s,1.61 s

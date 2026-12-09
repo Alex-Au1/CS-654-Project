@@ -1,0 +1,16 @@
+ARIA (per server),theta = 0.6,theta = 0.7
+Batches,265,264
+Time per batch,0.23 s,0.23 s
+Attempts,"265,000","264,000"
+"Retried transactions per batch (of 1,000)",371,871
+WAW aborts,"97,659","224,889"
+RAW aborts,536,"4,220"
+Aborts per attempt,37%,87%
+Commits,"166,469","33,891"
+  of which read-only,"83,206","16,996"
+Saved by reordering,"2,055","2,137"
+Median latency,0.141 s,0.14 s
+90th percentile latency,0.167 s,0.175 s
+98th percentile latency,0.183 s,47.3 s
+99th percentile latency,0.376 s,57.5 s
+Slowest commit,51.3 s,73.3 s

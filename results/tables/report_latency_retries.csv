@@ -1,0 +1,7 @@
+Contention,Protocol,Commits that aborted at least once,Aborts per such transaction,Median,75th,90th,99th
+theta = 0.6,SUNDIAL,7.2%,5.7,0.27 s,0.33 s,0.43 s,2.26 s
+theta = 0.6,BAMBOO,5.2%,1.8,0.18 s,0.47 s,4.60 s,13.59 s
+theta = 0.6,WOUND_WAIT,1.2%,1.2,0.09 s,0.13 s,9.95 s,20.69 s
+theta = 0.7,SUNDIAL,13.5%,25.6,0.23 s,0.28 s,0.96 s,27.79 s
+theta = 0.7,BAMBOO,31.2%,7.5,0.13 s,4.72 s,15.93 s,57.60 s
+theta = 0.7,WOUND_WAIT,5.2%,1.4,0.53 s,15.10 s,21.10 s,45.48 s

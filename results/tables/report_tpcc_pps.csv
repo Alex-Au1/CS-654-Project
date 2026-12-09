@@ -1,0 +1,4 @@
+Workload,SUNDIAL (txn/s),ARIA (txn/s),SUNDIAL / ARIA
+TPC-C NewOrder,"175,651","48,305",3.6x
+TPC-C Payment,"194,654","12,224",16x
+PPS,"753,014","115,485",6.5x

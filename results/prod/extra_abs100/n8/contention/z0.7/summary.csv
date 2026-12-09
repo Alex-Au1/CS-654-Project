@@ -1,0 +1,2 @@
+alg,delay_ms,rep,tput_total,tput_s0,tput_s1,commits,aborts,extra
+ARIA,0,1,5513,690,690,330799,3601,-zipf0.7 -abs100

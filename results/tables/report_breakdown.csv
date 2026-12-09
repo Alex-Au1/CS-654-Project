@@ -1,0 +1,5 @@
+Protocol,Useful Work,Txn Manager,CC Manager,2PC,Abort,Idle
+SUNDIAL,5.8%,38.7%,13.6%,36.9%,4.0%,1.0%
+BAMBOO,3.0%,24.9%,10.0%,17.3%,5.3%,39.5%
+WOUND_WAIT,2.0%,8.2%,3.7%,4.4%,0.1%,81.6%
+ARIA,0.7%,9.3%,2.8%,8.9%,2.5%,75.9%

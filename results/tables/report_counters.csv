@@ -1,0 +1,6 @@
+Counter (per server),SUNDIAL,BAMBOO,WOUND_WAIT
+Waits for a write lock,~11.7k,~180k,~53.0k
+Waits at commit for earlier transactions to commit,none,~184k,none
+Aborts on a write-write conflict,~711k,-,-
+Aborts cascaded from an aborted writer,none,~211k,0
+Idle share of worker time,1%,40%,82%

@@ -1,0 +1,166 @@
+Running client...
+
+CC Alg 1
+g_done_timer 60000000000
+g_thread_cnt 4
+g_abort_penalty 10000000
+g_zipf_theta 0.600000
+g_node_id 3
+g_client_rem_thread_cnt 2
+g_client_send_thread_cnt 2
+g_max_txn_per_part 500000
+g_load_per_server 100
+g_inflight_max 10000
+g_mpr 1.000000
+g_mpitem 0.010000
+g_part_per_txn 2
+g_req_per_query 10
+g_client_node_cnt 2
+g_rem_thread_cnt 4
+g_send_thread_cnt 4
+g_client_thread_cnt 4
+g_num_wh 2
+g_perc_payment 0.000000
+g_wh_update 1
+g_part_cnt 2
+g_node_cnt 2
+g_thread_cnt 4
+g_query_intvl 1
+g_prt_lat_distr 0
+g_part_alloc 0
+g_mem_pad 1
+g_perc_multi_part 1.000000
+g_tup_read_perc 0.500000
+g_tup_write_perc 0.500000
+g_txn_read_perc 0.500000
+g_txn_write_perc 0.500000
+g_synth_table_size 16777216
+g_max_part_key 20000
+g_max_product_key 2000
+g_max_supplier_key 2000
+g_field_per_tuple 10
+g_data_perc 100.000000
+g_access_perc 0.030000
+g_strict_ppt 0
+g_network_delay 2500000
+g_total_thread_cnt 13
+g_total_client_thread_cnt 8
+g_total_node_cnt 4
+g_seq_batch_time_limit 5000000
+Node 3: servicing 1 total nodes starting with node 1
+Random seed: 4154706277960
+Initializing stats... Done
+Initializing transport manager... Tport Init 3: 10
+Reading ifconfig file: ./ifconfig.txt
+0: 172.31.32.210
+1: 172.31.32.30
+2: 172.31.35.112
+3: 172.31.37.197
+Port ID:  0, 0 -> 3 : 17012
+Sock Binding to tcp://172.31.37.197:17012 3
+Port ID:  1, 0 -> 3 : 17028
+Sock Binding to tcp://172.31.37.197:17028 3
+Port ID:  2, 0 -> 3 : 17044
+Sock Binding to tcp://172.31.37.197:17044 3
+Port ID:  3, 0 -> 3 : 17060
+Sock Binding to tcp://172.31.37.197:17060 3
+Port ID:  0, 3 -> 0 : 17003
+Sock Connecting to tcp://172.31.37.197;172.31.32.210:17003 3 -> 0
+Port ID:  1, 3 -> 0 : 17019
+Sock Connecting to tcp://172.31.37.197;172.31.32.210:17019 3 -> 0
+Port ID:  0, 1 -> 3 : 17013
+Sock Binding to tcp://172.31.37.197:17013 3
+Port ID:  1, 1 -> 3 : 17029
+Sock Binding to tcp://172.31.37.197:17029 3
+Port ID:  2, 1 -> 3 : 17045
+Sock Binding to tcp://172.31.37.197:17045 3
+Port ID:  3, 1 -> 3 : 17061
+Sock Binding to tcp://172.31.37.197:17061 3
+Port ID:  0, 3 -> 1 : 17007
+Sock Connecting to tcp://172.31.37.197;172.31.32.30:17007 3 -> 1
+Port ID:  1, 3 -> 1 : 17023
+Sock Connecting to tcp://172.31.37.197;172.31.32.30:17023 3 -> 1
+Port ID:  0, 2 -> 3 : 17014
+Sock Binding to tcp://172.31.37.197:17014 3
+Port ID:  1, 2 -> 3 : 17030
+Sock Binding to tcp://172.31.37.197:17030 3
+Port ID:  0, 3 -> 2 : 17011
+Sock Connecting to tcp://172.31.37.197;172.31.35.112:17011 3 -> 2
+Port ID:  1, 3 -> 2 : 17027
+Sock Connecting to tcp://172.31.37.197;172.31.35.112:17027 3 -> 2
+Done
+Initializing client manager... workload initialized!
+Initializing simulation... Done
+Done
+Initializing work queue... Done
+Initializing msg pool... Done
+Initializing message queue... Done
+Initializing client query queue... Done
+Initialization Time = 1070934636
+Setup 3:0
+Setup 3:1
+Setup 3:2
+Setup 3:3
+Setup 3:4
+Setup 3:5
+Setup 3:6
+Setup 3:7
+Send INIT_DONE to 0
+Running 3:1
+Running 3:2
+Running 3:3
+Received INIT_DONE from node 2
+Received INIT_DONE from node 1
+Received INIT_DONE from node 0
+Running 3:7
+Running 3:4
+Send INIT_DONE to 1
+Send INIT_DONE to 2
+Running 3:5
+Running 3:0
+Running 3:6
+Starttime set to 4155777547216
+Running ClientThread 1
+Running ClientThread 2
+Running ClientThread 3
+Running OutputThread 6
+Running InputThread 5
+Running OutputThread 7
+Running ClientThread 0
+Running InputThread 4
+[prog] total_runtime=0.000000,tput=0.000000,txn_cnt=0,txn_sent_cnt=0,txn_run_time=0.000000,txn_run_avg_time=0.000000,cl_send_intv=0.000000,msg_queue_delay_time=0.000000,msg_queue_cnt=0,msg_queue_enq_cnt=0,msg_queue_delay_time_avg=0.000000,msg_send_time=0.000000,msg_send_time_avg=0.000000,msg_recv_time=0.000000,msg_recv_time_avg=0.000000,msg_recv_idle_time=0.000000,msg_batch_cnt=0,msg_batch_size_msgs=0,msg_batch_size_msgs_avg=0.000000,msg_batch_size_bytes=0,msg_batch_size_bytes_avg=0.000000,msg_batch_size_bytes_to_server=0,msg_batch_size_bytes_to_client=0,msg_send_cnt=0,msg_recv_cnt=0,msg_unpack_time=0.000000,msg_unpack_time_avg=0.000000,mbuf_send_intv_time=0.000000,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.000000,virt_mem_usage=1116232,phys_mem_usage=474776,cpu_ttl=0.000257
+tif_node0=10000, 
+[prog] total_runtime=0.000000,tput=0.000000,txn_cnt=0,txn_sent_cnt=0,txn_run_time=0.000000,txn_run_avg_time=0.000000,cl_send_intv=0.000000,msg_queue_delay_time=0.000000,msg_queue_cnt=0,msg_queue_enq_cnt=0,msg_queue_delay_time_avg=0.000000,msg_send_time=0.000000,msg_send_time_avg=0.000000,msg_recv_time=0.000000,msg_recv_time_avg=0.000000,msg_recv_idle_time=0.000000,msg_batch_cnt=0,msg_batch_size_msgs=0,msg_batch_size_msgs_avg=0.000000,msg_batch_size_bytes=0,msg_batch_size_bytes_avg=0.000000,msg_batch_size_bytes_to_server=0,msg_batch_size_bytes_to_client=0,msg_send_cnt=0,msg_recv_cnt=0,msg_unpack_time=0.000000,msg_unpack_time_avg=0.000000,mbuf_send_intv_time=0.000000,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.000000,virt_mem_usage=1116232,phys_mem_usage=506348,cpu_ttl=96.742788
+tif_node0=10000, 
+[prog] total_runtime=0.000000,tput=0.000000,txn_cnt=0,txn_sent_cnt=0,txn_run_time=0.000000,txn_run_avg_time=0.000000,cl_send_intv=0.000000,msg_queue_delay_time=0.000000,msg_queue_cnt=0,msg_queue_enq_cnt=0,msg_queue_delay_time_avg=0.000000,msg_send_time=0.000000,msg_send_time_avg=0.000000,msg_recv_time=0.000000,msg_recv_time_avg=0.000000,msg_recv_idle_time=0.000000,msg_batch_cnt=0,msg_batch_size_msgs=0,msg_batch_size_msgs_avg=0.000000,msg_batch_size_bytes=0,msg_batch_size_bytes_avg=0.000000,msg_batch_size_bytes_to_server=0,msg_batch_size_bytes_to_client=0,msg_send_cnt=0,msg_recv_cnt=0,msg_unpack_time=0.000000,msg_unpack_time_avg=0.000000,mbuf_send_intv_time=0.000000,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.000000,virt_mem_usage=1116232,phys_mem_usage=541628,cpu_ttl=96.718750
+tif_node0=10000, 
+[prog] total_runtime=0.000000,tput=0.000000,txn_cnt=0,txn_sent_cnt=0,txn_run_time=0.000000,txn_run_avg_time=0.000000,cl_send_intv=0.000000,msg_queue_delay_time=0.000000,msg_queue_cnt=0,msg_queue_enq_cnt=0,msg_queue_delay_time_avg=0.000000,msg_send_time=0.000000,msg_send_time_avg=0.000000,msg_recv_time=0.000000,msg_recv_time_avg=0.000000,msg_recv_idle_time=0.000000,msg_batch_cnt=0,msg_batch_size_msgs=0,msg_batch_size_msgs_avg=0.000000,msg_batch_size_bytes=0,msg_batch_size_bytes_avg=0.000000,msg_batch_size_bytes_to_server=0,msg_batch_size_bytes_to_client=0,msg_send_cnt=0,msg_recv_cnt=0,msg_unpack_time=0.000000,msg_unpack_time_avg=0.000000,mbuf_send_intv_time=0.000000,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.000000,virt_mem_usage=1116232,phys_mem_usage=579040,cpu_ttl=96.538462
+tif_node0=10000, 
+[prog] total_runtime=0.000000,tput=0.000000,txn_cnt=0,txn_sent_cnt=0,txn_run_time=0.000000,txn_run_avg_time=0.000000,cl_send_intv=0.000000,msg_queue_delay_time=0.000000,msg_queue_cnt=0,msg_queue_enq_cnt=0,msg_queue_delay_time_avg=0.000000,msg_send_time=0.000000,msg_send_time_avg=0.000000,msg_recv_time=0.000000,msg_recv_time_avg=0.000000,msg_recv_idle_time=0.000000,msg_batch_cnt=0,msg_batch_size_msgs=0,msg_batch_size_msgs_avg=0.000000,msg_batch_size_bytes=0,msg_batch_size_bytes_avg=0.000000,msg_batch_size_bytes_to_server=0,msg_batch_size_bytes_to_client=0,msg_send_cnt=0,msg_recv_cnt=0,msg_unpack_time=0.000000,msg_unpack_time_avg=0.000000,mbuf_send_intv_time=0.000000,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.000000,virt_mem_usage=1181768,phys_mem_usage=612696,cpu_ttl=96.490385
+tif_node0=10000, 
+[prog] total_runtime=60.000026,tput=0.000000,txn_cnt=0,txn_sent_cnt=0,txn_run_time=0.000000,txn_run_avg_time=0.000000,cl_send_intv=0.000000,msg_queue_delay_time=0.000000,msg_queue_cnt=0,msg_queue_enq_cnt=0,msg_queue_delay_time_avg=0.000000,msg_send_time=0.000000,msg_send_time_avg=0.000000,msg_recv_time=0.000000,msg_recv_time_avg=0.000000,msg_recv_idle_time=0.000059,msg_batch_cnt=0,msg_batch_size_msgs=0,msg_batch_size_msgs_avg=0.000000,msg_batch_size_bytes=0,msg_batch_size_bytes_avg=0.000000,msg_batch_size_bytes_to_server=0,msg_batch_size_bytes_to_client=0,msg_send_cnt=0,msg_recv_cnt=0,msg_unpack_time=0.000000,msg_unpack_time_avg=0.000000,mbuf_send_intv_time=0.000000,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.000000,virt_mem_usage=1247304,phys_mem_usage=646756,cpu_ttl=96.310096
+tif_node0=10000, 
+[prog] total_runtime=70.000028,tput=3167.855890,txn_cnt=221750,txn_sent_cnt=221622,txn_run_time=65167.557603,txn_run_avg_time=0.293879,cl_send_intv=39.995659,msg_queue_delay_time=2.477004,msg_queue_cnt=221794,msg_queue_enq_cnt=221622,msg_queue_delay_time_avg=0.000011,msg_send_time=0.641147,msg_send_time_avg=0.000003,msg_recv_time=2.118611,msg_recv_time_avg=0.000010,msg_recv_idle_time=14.915586,msg_batch_cnt=221794,msg_batch_size_msgs=221794,msg_batch_size_msgs_avg=1.000000,msg_batch_size_bytes=81616760,msg_batch_size_bytes_avg=367.000000,msg_batch_size_bytes_to_server=81616760,msg_batch_size_bytes_to_client=0,msg_send_cnt=221794,msg_recv_cnt=221750,msg_unpack_time=0.212781,msg_unpack_time_avg=0.000001,mbuf_send_intv_time=0.023706,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.131763,virt_mem_usage=1247304,phys_mem_usage=677944,cpu_ttl=96.493756
+tif_node0=10000, 
+[prog] total_runtime=80.000030,tput=5376.323013,txn_cnt=430106,txn_sent_cnt=429851,txn_run_time=129130.591559,txn_run_avg_time=0.300230,cl_send_intv=79.988594,msg_queue_delay_time=4.546565,msg_queue_cnt=430125,msg_queue_enq_cnt=429851,msg_queue_delay_time_avg=0.000011,msg_send_time=1.254530,msg_send_time_avg=0.000003,msg_recv_time=4.302314,msg_recv_time_avg=0.000010,msg_recv_idle_time=29.809152,msg_batch_cnt=430125,msg_batch_size_msgs=430125,msg_batch_size_msgs_avg=1.000000,msg_batch_size_bytes=158279272,msg_batch_size_bytes_avg=367.000000,msg_batch_size_bytes_to_server=158279272,msg_batch_size_bytes_to_client=0,msg_send_cnt=430125,msg_recv_cnt=430106,msg_unpack_time=0.417226,msg_unpack_time_avg=0.000001,mbuf_send_intv_time=0.046083,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.255950,virt_mem_usage=1312840,phys_mem_usage=707240,cpu_ttl=96.541787
+tif_node0=10000, 
+[prog] total_runtime=90.000031,tput=7053.553132,txn_cnt=634820,txn_sent_cnt=634483,txn_run_time=192023.899403,txn_run_avg_time=0.302486,cl_send_intv=119.979254,msg_queue_delay_time=6.583503,msg_queue_cnt=634990,msg_queue_enq_cnt=634483,msg_queue_delay_time_avg=0.000010,msg_send_time=1.857745,msg_send_time_avg=0.000003,msg_recv_time=6.546882,msg_recv_time_avg=0.000010,msg_recv_idle_time=44.642686,msg_batch_cnt=634990,msg_batch_size_msgs=634990,msg_batch_size_msgs_avg=1.000000,msg_batch_size_bytes=233666384,msg_batch_size_bytes_avg=367.000000,msg_batch_size_bytes_to_server=233666384,msg_batch_size_bytes_to_client=0,msg_send_cnt=634990,msg_recv_cnt=634820,msg_unpack_time=0.620765,msg_unpack_time_avg=0.000001,mbuf_send_intv_time=0.068060,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.378772,virt_mem_usage=1321032,phys_mem_usage=743876,cpu_ttl=96.673871
+tif_node0=10000, 
+[prog] total_runtime=100.000033,tput=8362.107279,txn_cnt=836211,txn_sent_cnt=835609,txn_run_time=254140.458139,txn_run_avg_time=0.303919,cl_send_intv=159.970086,msg_queue_delay_time=8.561726,msg_queue_cnt=836356,msg_queue_enq_cnt=835609,msg_queue_delay_time_avg=0.000010,msg_send_time=2.456029,msg_send_time_avg=0.000003,msg_recv_time=8.745749,msg_recv_time_avg=0.000010,msg_recv_idle_time=59.507448,msg_batch_cnt=836356,msg_batch_size_msgs=836356,msg_batch_size_msgs_avg=1.000000,msg_batch_size_bytes=307765920,msg_batch_size_bytes_avg=367.000000,msg_batch_size_bytes_to_server=307765920,msg_batch_size_bytes_to_client=0,msg_send_cnt=836356,msg_recv_cnt=836211,msg_unpack_time=0.817454,msg_unpack_time_avg=0.000001,mbuf_send_intv_time=0.089621,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.498846,virt_mem_usage=1321032,phys_mem_usage=772196,cpu_ttl=96.430288
+tif_node0=10000, 
+[prog] total_runtime=110.000033,tput=9277.542691,txn_cnt=1020530,txn_sent_cnt=1020001,txn_run_time=316727.111752,txn_run_avg_time=0.310356,cl_send_intv=199.962924,msg_queue_delay_time=10.104855,msg_queue_cnt=1020974,msg_queue_enq_cnt=1020001,msg_queue_delay_time_avg=0.000010,msg_send_time=2.994645,msg_send_time_avg=0.000003,msg_recv_time=10.752176,msg_recv_time_avg=0.000011,msg_recv_idle_time=74.646125,msg_batch_cnt=1020974,msg_batch_size_msgs=1020974,msg_batch_size_msgs_avg=1.000000,msg_batch_size_bytes=375702248,msg_batch_size_bytes_avg=367.000000,msg_batch_size_bytes_to_server=375702248,msg_batch_size_bytes_to_client=0,msg_send_cnt=1020974,msg_recv_cnt=1020530,msg_unpack_time=0.994313,msg_unpack_time_avg=0.000001,mbuf_send_intv_time=0.109238,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.608739,virt_mem_usage=1411144,phys_mem_usage=813548,cpu_ttl=96.548418
+tif_node0=10000, 
+FINISH 3:4
+FINISH 3:7
+FINISH 3:6
+Txns sent to node 1: 685742
+FINISH 3:1
+Txns sent to node 1: 662356
+FINISH 3:0
+FINISH 3:5
+Txns sent to node 1: 662894
+FINISH 3:3
+Txns sent to node 1: 670428
+FINISH 3:2
+CLIENT PASS! SimTime = 120000522625
+[summary] total_runtime=60.000000,tput=20209.249935,txn_cnt=1212555,txn_sent_cnt=1212554,txn_run_time=377134.398075,txn_run_avg_time=0.311025,cl_send_intv=239.954103,msg_queue_delay_time=11.786815,msg_queue_cnt=1212553,msg_queue_enq_cnt=1212554,msg_queue_delay_time_avg=0.000010,msg_send_time=3.554467,msg_send_time_avg=0.000003,msg_recv_time=12.758152,msg_recv_time_avg=0.000011,msg_recv_idle_time=89.681669,msg_batch_cnt=1212553,msg_batch_size_msgs=1212553,msg_batch_size_msgs_avg=1.000000,msg_batch_size_bytes=446200352,msg_batch_size_bytes_avg=367.000000,msg_batch_size_bytes_to_server=446200352,msg_batch_size_bytes_to_client=0,msg_send_cnt=1212553,msg_recv_cnt=1212555,msg_unpack_time=1.178253,msg_unpack_time_avg=0.000001,mbuf_send_intv_time=0.129570,mbuf_send_intv_time_avg=0.000000,msg_copy_output_time=0.722853,ccl0=0.000586,ccl1=0.035628,ccl10=0.063758,ccl25=0.087068,ccl50=0.119088,ccl75=0.165507,ccl90=0.261528,ccl95=0.645796,ccl96=0.682250,ccl97=0.739302,ccl98=1.192405,ccl99=1.920661,ccl100=117.850130,virt_mem_usage=1388600,phys_mem_usage=848316,cpu_ttl=94.541588

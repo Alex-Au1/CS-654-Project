@@ -1,0 +1,7 @@
+Update txns,SUNDIAL lock waits,SUNDIAL write-write aborts,SUNDIAL read-validation aborts,BAMBOO lock waits,BAMBOO commit waits,BAMBOO cascaded aborts
+10%,0.2k,1.1k,11k,2.7k,8.5k,0.2k
+20%,0.9k,16k,24k,20k,36k,1.8k
+40%,2.9k,94k,37k,58k,112k,23k
+60%,5.1k,199k,40k,69k,131k,38k
+80%,7.5k,328k,37k,79k,145k,57k
+100%,9.6k,452k,31k,85k,152k,76k

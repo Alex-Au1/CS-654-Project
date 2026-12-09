@@ -1,6 +1,7 @@
 config.h
 *.o
-results*
+results/prod-4x4-m6i.xlarge/*
+results/prod-crashed-trials/*
 figs*
 *ifconfig.txt
 rundb
