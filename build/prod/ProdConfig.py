@@ -36,6 +36,8 @@ class InstanceType:
 
 
 INSTANCE_TYPES: Dict[str, InstanceType] = {t.name: t for t in [
+    InstanceType("m6i.xlarge", 4, 16, 0.192),   # 4+4 fits a 32-vCPU quota (pinning off, see ec2BuildConfig)
+    InstanceType("c6i.xlarge", 4, 8, 0.17),
     InstanceType("c6i.2xlarge", 8, 16, 0.34),
     InstanceType("c6i.4xlarge", 16, 32, 0.68),
     InstanceType("c5.2xlarge", 8, 16, 0.34),
@@ -59,16 +61,17 @@ def ec2BuildConfig(nodeCnt: int, rowsPerPart: int, threadCnt: int = 4, warmupS: 
     4 / 2 / 2, 10k txns in flight per server, 60 s warm-up + 60 s measured. Servers pin worker threads
     (SET_AFFINITY, upstream default). ENVIRONMENT_EC2 stays false: it binds to "eth0", but Ubuntu 24.04 names the
     NIC ens5, so nodes bind to their ifconfig.txt private IP instead. No delay experiment on AWS, so the
-    NETWORK_DELAY_TEST path is compiled out (as in the paper's scalability runs)."""
+    NETWORK_DELAY_TEST path is compiled out (as in the paper's scalability runs).
+    SET_AFFINITY pins worker i to CPU i and CALVIN's sequencer/scheduler to the next two CPUs (system/main.cpp), so
+    it is only on when the instance has threadCnt + 2 vCPUs; on smaller types (e.g. 4-vCPU m6i.xlarge) a pin to a
+    missing CPU makes pthread_create fail, so threads float instead (as in the local Docker runs)."""
     return BuildConfig(nodeCnt=nodeCnt, threadCnt=threadCnt, clientThreadCnt=4, clientRemThreadCnt=2,
                        clientSendThreadCnt=2, coreCnt=coreCnt, rowsPerPart=rowsPerPart, maxTxnInFlight=10000,
-                       warmupS=warmupS, doneS=doneS, setAffinity=True, environmentEc2=False,
+                       warmupS=warmupS, doneS=doneS, setAffinity=coreCnt >= threadCnt + 2, environmentEc2=False,
                        networkDelayTest=False, workload=workload.upper())
 
 
 def defaultRowsPerPart(itype: InstanceType) -> int:
-    """Largest power of two of rows per partition that fits in ~75% of the instance's memory.
-    The paper used 16.7M (2^24) on 32 GB m4.2xlarge; a 16 GiB c6i.2xlarge fits 4,194,304 (2^22)."""
     budget = (itype.memGiB * 0.75 - BASE_MEM_GB) * 2**30
     rows = 1 << 20
     while rows * 2 * BYTES_PER_ROW <= budget and rows < (1 << 24):

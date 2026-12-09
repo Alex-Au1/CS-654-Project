@@ -313,7 +313,7 @@ enum PPSTxnType {PPS_ALL = 0,
 #define ARIA_VERIFY false
 #define BAMBOO    15
 #define WOUND_WAIT 16
-#define BB_LAST_RETIRE 0
+#define BB_LAST_RETIRE 0.15   // delta: the Bamboo paper's YCSB value
 #define BB_DEBUG_DUMP false 
 #define BB_VERIFY false
 #define WDL           12

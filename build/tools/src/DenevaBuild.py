@@ -63,6 +63,27 @@ SOURCE_PATCHES: List[SourcePatch] = [
         why="Upstream bug: under CC_ALG == CALVIN && WORKLOAD == PPS this line uses an undeclared 'last_time', so "
             "PPS + CALVIN does not compile. seq_startts only feeds sequencer timing stats, so the current clock is a "
             "safe stand-in. Other builds are unaffected (the line is compiled out)."),
+    SourcePatch(
+        name="client-query-wrap-race",
+        file="client/client_query.cpp",
+        old="  uint64_t query_id = __sync_fetch_and_add(query_cnt[server_id], 1);\n"
+            "  if(query_id > g_max_txn_per_part) {\n"
+            "    __sync_bool_compare_and_swap(query_cnt[server_id],query_id+1,0);\n"
+            "    query_id = __sync_fetch_and_add(query_cnt[server_id], 1);\n"
+            "  }",
+        new="  uint64_t query_id = __sync_fetch_and_add(query_cnt[server_id], 1) % (g_max_txn_per_part + 1);"
+            " /* repro: race-free wrap */",
+        why="Upstream race: when several client threads pass the end of the per-server query pool together, the "
+            "compare-and-swap reset fails for all but one and the next fetch_add indexes past the vector "
+            "(g_max_txn_per_part+4 entries), so runcl dies with Assertion `m_query' (seen on AWS at n=1/2, "
+            "~30-60k txn/s per server: the 500k pool wraps every ~10 s). Modulo indexing cannot overrun."),
+    SourcePatch(
+        name="client-query-counter-init",
+        file="client/client_query.cpp",
+        old="    query_cnt[id] = (uint64_t*)mem_allocator.align_alloc(sizeof(uint64_t));",
+        new="    query_cnt[id] = (uint64_t*)mem_allocator.align_alloc(sizeof(uint64_t));"
+            " *query_cnt[id] = 0; /* repro: was uninitialized */",
+        why="The per-server query counters were never initialized; start them at 0."),
 ]
 
 

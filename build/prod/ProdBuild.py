@@ -16,15 +16,19 @@ def variantDir(paths: Paths, workload: str, n: int, alg: str) -> Path:
 
 def buildVariants(paths: Paths, base: BuildConfig, workloads: List[str], nodeCounts: List[int], algs: List[str],
                   jobs: int):
+    from ProdExperiments import BIN_BUILDS
     DenevaBuilder(paths, base, jobs).buildDeps()
     failed, total = [], 0
     for wl in workloads:
-        wlAlgs, skipped = ConfigTools.split(algs, wl)
+        realWl, delayTest = BIN_BUILDS[wl]
+        wlAlgs, skipped = ConfigTools.split(algs, realWl)
         if skipped:
             ShellTools.log(f"-- workload {wl.upper()}: skipping {' '.join(skipped)} (YCSB only)")
+
         for n in nodeCounts:
-            builder = DenevaBuilder(paths, replace(base, nodeCnt=n, workload=wl.upper()), jobs)
-            ShellTools.log(f"-- workload {wl.upper()}, NODE_CNT={n}")
+            builder = DenevaBuilder(paths, replace(base, nodeCnt=n, workload=realWl.upper(),
+                                                   networkDelayTest=delayTest), jobs)
+            ShellTools.log(f"-- workload {wl.upper()}, NODE_CNT={n}" + (", NETWORK_DELAY_TEST" if delayTest else ""))
             for alg in wlAlgs:
                 total += 1
                 try:

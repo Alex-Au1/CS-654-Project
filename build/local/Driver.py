@@ -9,19 +9,19 @@ BUILD_DIR = LOCAL_DIR.parent                     # build/: holds the shared pack
 sys.path.insert(0, str(BUILD_DIR))
 sys.path.insert(0, str(LOCAL_DIR))
 
-from tools.src.ClockWatch import ClockWatchTools                                  # noqa: E402
-from tools.src.CommandBuilder import BaseCommandBuilder                           # noqa: E402
-from tools.src.Config import ALL_ALGS, KNOWN_ALGS, BuildConfig, CcAlg, ConfigTools             # noqa: E402
-from tools.src.DenevaBuild import DenevaBuilder, DepsFetcher                      # noqa: E402
-from tools.src.Experiments import EXPERIMENTS, ExperimentKind, Sweeper            # noqa: E402
-from tools.src.Results import ResultsTools                                        # noqa: E402
-from tools.src.Settings import Paths                                              # noqa: E402
-from tools.src.Shell import ShellTools                                            # noqa: E402
-from tools.src.SundialCompare import SundialCompareTools                          # noqa: E402
-from tools.src.AriaVerify import AriaVerifyTools                                  # noqa: E402
-from tools.src.BambooVerify import BambooVerifyTools                              # noqa: E402
-from tools.src.SundialVerify import SundialVerifyTools                            # noqa: E402
-from DockerCluster import DockerCli, DockerCluster, DockerDesktop                  # noqa: E402
+from tools.src.ClockWatch import ClockWatchTools                                  
+from tools.src.CommandBuilder import BaseCommandBuilder                           
+from tools.src.Config import ALL_ALGS, KNOWN_ALGS, BuildConfig, CcAlg, ConfigTools             
+from tools.src.DenevaBuild import DenevaBuilder, DepsFetcher                      
+from tools.src.Experiments import EXPERIMENTS, ExperimentKind, Sweeper            
+from tools.src.Results import ResultsTools                                        
+from tools.src.Settings import Paths                                              
+from tools.src.Shell import ShellTools                                            
+from tools.src.SundialCompare import SundialCompareTools                          
+from tools.src.AriaVerify import AriaVerifyTools                                  
+from tools.src.BambooVerify import BambooVerifyTools                              
+from tools.src.SundialVerify import SundialVerifyTools                            
+from DockerCluster import DockerCli, DockerCluster, DockerDesktop                  
 
 
 # Command: what the local driver should do (the positional command argument)
@@ -163,6 +163,9 @@ def main():
         ShellTools.log(f"{sum(r[3] for r in rows)} runaway / {len(rows)} CALVIN runs")
     elif cmd in (Command.Plot, Command.Table):
         from tools.src.Plotting import PlottingTools
+        fixed = ResultsTools.recountCalvin(paths.results)   # count each CALVIN txn once (idempotent)
+        if fixed:
+            ShellTools.log(f"CALVIN recount: {len(fixed)} rows now count each txn once")
         for e in experiments(args.exp):
             root = paths.results / e.kind.value
             if e.kind == ExperimentKind.NetDelay:

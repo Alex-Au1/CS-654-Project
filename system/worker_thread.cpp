@@ -613,7 +613,7 @@ RC WorkerThread::process_rtxn(Message * msg) {
           txn_man->commit_timestamp = sundial_man.start_cts(get_thd_id());
 #endif
 #if CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT
-          // static timestamp (C2); a new attempt number on every restart (C3)
+          // new timestamp per attempt (is_cc_new_timestamp, replaces the static C2 timestamp); new attempt number (C3)
           bb_man.begin(txn_man, msg->get_rtype() == CL_QRY ? 0 : txn_man->bb_attempt + 1);
 #endif
 #if CC_ALG == MAAT
@@ -741,7 +741,10 @@ RC WorkerThread::aria_decide() {
 #endif
 
 bool WorkerThread::is_cc_new_timestamp() {
-  return (CC_ALG == MVCC || CC_ALG == TIMESTAMP || CC_ALG == SUNDIAL);
+  // BAMBOO / WOUND_WAIT: a fresh (young) timestamp on every attempt, as in Bamboo-Public (thread.cpp: Bamboo resets
+  // its ts each attempt, WOUND_WAIT draws a new one with WW_STARV_FREE=false "if compared w/ bamboo"). Remote parts
+  // get it from the next RQRY (QueryMessage::copy_to_txn); the old attempt's locks are released before the restart.
+  return (CC_ALG == MVCC || CC_ALG == TIMESTAMP || CC_ALG == SUNDIAL || CC_ALG == BAMBOO || CC_ALG == WOUND_WAIT);
 }
 
 ts_t WorkerThread::get_next_ts() {

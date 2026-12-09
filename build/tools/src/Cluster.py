@@ -79,7 +79,8 @@ class Cluster(ABC):
             p.wait()
 
         self.collectTrial(outRel)
-        result = TrialResult.fromLogs(self.localResults / outRel, alg, delayMs, self.serverIds)
+        result = TrialResult.fromLogs(self.localResults / outRel, alg, delayMs, self.serverIds,
+                                      [n.nodeId for n in self.nodes if not n.isServer(self.serverCnt)])
         if result is None:
             ShellTools.log(f"{alg} {delayMs} FAILED see {self.localResults / outRel}")
 

@@ -17,9 +17,9 @@ from tools.src.Results import ResultsTools
 from tools.src.Shell import ShellTools 
 from ProdConfig import (INSTANCE_TYPES, MAX_SERVERS, NODE_COUNTS, PROD_ALGS, WORKLOADS_ALL,
                         defaultRowsPerPart, defaultWhPerServer, ec2BuildConfig, makePlan, prodPaths)
-from ProdExperiments import (SCALING, WORKLOADS, ProdExp, calvinRunawayProd, estimateHours, 
-                             loadScaling, plotMultiPart, plotScaling, runProdSweep, scalingWorkloads,
-                             trialSeconds, workloadOf)
+from ProdExperiments import (DEFAULT_EXPS, NETDELAY_N, SCALING, WAN_N, WAN_RTT_MS, WORKLOADS, ProdExp, binDirOf,
+                             calvinRunawayProd, estimateHours, loadScaling, plotMultiPart, plotScaling, plotWan,
+                             rttTag, runProdSweep, scalingWorkloads, trialSeconds, wanTable, workloadOf)
 
 
 # Command: what the AWS driver should do (the positional command argument)
@@ -111,6 +111,8 @@ class ProdCommandBuilder(BaseCommandBuilder):
                        "sweep / plot / table / calvin-check use results/extra_<args>/ when it is set")
         e.add_argument("--name", type=str, default="manual", help="trial: results subfolder")
         e.add_argument("--timeout", type=int, default=900, help="per-trial timeout in seconds")
+        e.add_argument("--wan-rtt-ms", type=float, default=WAN_RTT_MS,
+                       help=f"wan: emulated round trip between the two regions (default {WAN_RTT_MS:g}, ~Virginia <-> California)")
         b = p.add_argument_group("build")
         b.add_argument("--rows-per-part", type=int, default=None,
                        help="YCSB rows per partition (default: fits the instance type; paper 16,777,216)")
@@ -126,7 +128,7 @@ class ProdCommandBuilder(BaseCommandBuilder):
 
 
 def prodExps(exp: str):
-    return list(ProdExp) if exp == "all" else [ProdExp(exp)]
+    return list(DEFAULT_EXPS) if exp == "all" else [ProdExp(exp)]   # all = everything but netdelay
 
 
 def extraTag(extra: str) -> str:
@@ -286,14 +288,56 @@ def cmdTerminate(c: Ctx):
 def cmdPlotTable(c: Ctx, plot: bool):
     from tools.src.Results import ResultsTools
     root = c.results
+    fixed = ResultsTools.recountCalvin(root)   # CALVIN rows written before the count-once fix (2026-12-07)
+    if fixed:
+        ShellTools.log(f"CALVIN recount: {len(fixed)} rows now count each txn once "
+                       f"(e.g. {fixed[0][0]}: {fixed[0][1]:,.0f} -> {fixed[0][2]:,.0f} txn/s)")
     for e in prodExps(c.args.exp):
         setup = c.setupFor(workloadOf(e))
+        if e == ProdExp.Wan:   # paper Table 2: results/prod/n2/wan/rtt<ms>/summary.csv vs scalability/medium/n2
+            rtt = c.args.wan_rtt_ms
+            sub = root / f"n{WAN_N}" / e.value
+            if plot:
+                png = plotWan(root, rtt, sub / f"table2_wan_rtt{rttTag(rtt)}.png", setup)
+                ShellTools.log(f"wrote {png}" if png else f"{e.value}: no results yet, nothing plotted")
+            else:
+                text = wanTable(root, rtt)
+                if text:
+                    sub.mkdir(parents=True, exist_ok=True)
+                    (sub / f"table2_wan_rtt{rttTag(rtt)}.md").write_text(text + "\n")
+                    ShellTools.log(f"### {e.value} ({rtt:g} ms RTT)\n{text}")
+                else:
+                    ShellTools.log(f"{e.value}: no results yet")
+            continue
+        if e == ProdExp.NetDelay:   # paper Fig 9: results/prod/n2/netdelay/summary.csv
+            from tools.src.Plotting import PlottingTools
+            sub = root / f"n{NETDELAY_N}" / e.value
+            csvPath = sub / "summary.csv"
+            if not csvPath.exists():
+                ShellTools.log(f"{e.value}: no results yet")
+                continue
+            if plot:
+                png = PlottingTools.plotNetDelay(csvPath, sub / "fig9_netdelay.png",
+                                                 f"{setup}, {NETDELAY_N} servers + {NETDELAY_N} clients")
+                ShellTools.log(f"wrote {png}")
+            else:
+                text = ResultsTools.markdownTable(ResultsTools.loadNetDelay(csvPath))
+                (sub / "table.md").write_text(text + "\n")
+                ShellTools.log(f"### {e.value} (x = delay ms)\n{text}")
+            continue
         if e in SCALING:
             if plot:
                 fig = {ProdExp.Scalability: "fig5_scalability.png", ProdExp.Tpcc: "fig10_tpcc.png",
                        ProdExp.Pps: "fig11_pps.png"}[e]
                 png = plotScaling(root, e, root / e.value / fig, setup, c.args.wh_per_server)
                 ShellTools.log(f"wrote {png}" if png else f"{e.value}: no results yet, nothing plotted")
+                if e == ProdExp.Scalability:   # paper Figs 6-8 (time breakdown, 99%ile latency, latency breakdown)
+                    from tools.src.Breakdown import plotBreakdowns
+                    pngs, md = plotBreakdowns(root / e.value, root / e.value, setup)
+                    for p in pngs:
+                        ShellTools.log(f"wrote {p}")
+                    if md:
+                        (root / e.value / "breakdown-table.md").write_text(md)
             parts = []
             for w in scalingWorkloads(e, 1, c.args.wh_per_server):
                 pts = loadScaling(root, e, w)
@@ -340,8 +384,12 @@ def main():
         from ProdBuild import buildVariants
         cfg = ec2BuildConfig(1, args.rows_per_part, args.threads, args.warmup, args.done,
                              coreCnt=INSTANCE_TYPES[args.instance_type].vcpus)
-        wls = [w for w in WORKLOADS_ALL if w in {workloadOf(e) for e in prodExps(args.exp)}]
-        buildVariants(c.paths, cfg, wls, sorted(set(args.nodes)), args.algs, args.jobs)
+        exps = prodExps(args.exp)
+        wls = [w for w in WORKLOADS_ALL if w in {binDirOf(e) for e in exps}]
+        if wls:
+            buildVariants(c.paths, cfg, wls, sorted(set(args.nodes)), args.algs, args.jobs)
+        if ProdExp.NetDelay in exps:   # its own folder, and only the one cluster size it runs at
+            buildVariants(c.paths, cfg, [binDirOf(ProdExp.NetDelay)], [NETDELAY_N], args.algs, args.jobs)
     elif cmd == Command.Launch:
         cmdLaunch(c)
     elif cmd == Command.Refresh:
@@ -377,7 +425,7 @@ def main():
             for e in prodExps(args.exp):
                 runProdSweep(e, lambda n, off, wl: c.view(inv, ssh, n, off, wl), c.results, nodes,
                              inv.size, args.reps, args.values, args.algs, not args.no_pack, args.timeout,
-                             args.wh_per_server, args.extra.split())
+                             args.wh_per_server, args.extra.split(), args.wan_rtt_ms)
 
 
 if __name__ == "__main__":

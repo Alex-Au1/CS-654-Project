@@ -117,6 +117,72 @@ class AwsCluster(Cluster):
     def down(self):
         parallel(self.killDeneva, self.nodes)
 
+    # Emulated two-region WAN (paper Table 2). 
+    def region(self, node: Node) -> int:
+        return (node.nodeId % self.n) % 2
+
+    def _netDev(self) -> str:
+        """bash: the NIC that routes to $PEER (ens5 on Nitro; looked up rather than assumed)."""
+        return "DEV=$(ip -o route get $PEER | awk '{for(i=1;i<NF;i++) if($i==\"dev\"){print $(i+1); exit}}'); "
+
+    def applyWan(self, rttMs: float):
+        if len({self.region(nd) for nd in self.nodes}) < 2:
+            raise RuntimeError("the WAN needs nodes in both regions (n >= 2)")
+        halfMs = rttMs / 2
+
+        def setup(node: Node) -> str:
+            far = [nd.ip for nd in self.nodes if self.region(nd) != self.region(node)]
+            script = (f"set -e; PEER={far[0]}; " + self._netDev() +
+                      "if ! sudo modprobe sch_netem 2>/dev/null; then "
+                      "sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; "
+                      "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq linux-modules-extra-$(uname -r) "
+                      ">/dev/null; sudo modprobe sch_netem; fi; "
+                      "sudo tc qdisc del dev $DEV root 2>/dev/null || true; "
+                      "sudo tc qdisc add dev $DEV root handle 1: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; "
+                      f"sudo tc qdisc add dev $DEV parent 1:4 handle 40: netem delay {halfMs:g}ms limit 1000000; "
+                      + "".join(f"sudo tc filter add dev $DEV protocol ip parent 1:0 prio 1 u32 match ip dst {ip}/32 "
+                                f"flowid 1:4; " for ip in far) +
+                      "echo $DEV")
+            return self.ssh.run(self.publicIp[node.name], script, timeout=600).stdout.decode().strip().splitlines()[-1]
+        devs = parallel(setup, self.nodes)
+        ShellTools.log(f"WAN {rttMs:g} ms RTT: netem {halfMs:g} ms each way on " +
+                       ", ".join(f"{nd.name}({'east' if self.region(nd) == 0 else 'west'}, {d})"
+                                 for nd, d in zip(self.nodes, devs)))
+        self.checkWan(rttMs)
+
+    def pingMs(self, node: Node, ip: str) -> Optional[float]:
+        out = self.ssh.run(self.publicIp[node.name], f"ping -c 5 -i 0.2 -q {ip} | awk -F/ '/^rtt|^round-trip/{{print $5}}'",
+                           check=False).stdout.decode().strip()
+        try:
+            return float(out.splitlines()[-1])
+        except (ValueError, IndexError):
+            return None
+
+    def checkWan(self, rttMs: float):
+        """Every node pings one node in the other region (expect ~rttMs) and one in its own (expect < 5 ms)."""
+        def probe(node: Node):
+            far = next(nd for nd in self.nodes if self.region(nd) != self.region(node))
+            near = next((nd for nd in self.nodes if nd is not node and self.region(nd) == self.region(node)), None)
+            return node, far, self.pingMs(node, far.ip), near, (self.pingMs(node, near.ip) if near else None)
+        bad = []
+        for node, far, farMs, near, nearMs in parallel(probe, self.nodes):
+            ShellTools.log(f"  ping {node.name}->{far.name} {farMs} ms (other region)"
+                           + (f", {node.name}->{near.name} {nearMs} ms (same region)" if near else ""))
+            if farMs is None or not 0.9 * rttMs <= farMs <= 1.15 * rttMs + 3:
+                bad.append(f"{node.name}->{far.name} {farMs} ms")
+            if near and (nearMs is None or nearMs > 5):
+                bad.append(f"{node.name}->{near.name} {nearMs} ms")
+        if bad:
+            raise RuntimeError(f"WAN emulation check failed (want ~{rttMs:g} ms across regions, < 5 ms within): "
+                               + "; ".join(bad))
+
+    def clearWan(self):
+        peer = self.nodes[1].ip
+        parallel(lambda nd: self.ssh.run(self.publicIp[nd.name], f"PEER={peer if nd is not self.nodes[1] else self.nodes[0].ip}; "
+                                         + self._netDev() + "sudo tc qdisc del dev $DEV root 2>/dev/null; true",
+                                         check=False), self.nodes)
+        ShellTools.log("WAN emulation removed")
+
     def status(self) -> str:
         cmd = "echo $(hostname) up $(cut -d' ' -f1 /proc/uptime)s load $(cut -d' ' -f1-3 /proc/loadavg) " \
               "mem_avail_MB $(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) deneva $(pgrep -fc '[/]" + REMOTE_ROOT[1:] + "/bin/')"
